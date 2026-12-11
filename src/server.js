@@ -977,10 +977,16 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       const body = await readFormBody(request);
       const options = { access, audit: browserAudit };
       if (sharingMatch[2] === "sharing") {
-        const permissions = (prefix) => Object.fromEntries(Object.entries(body).filter(([key]) => key.startsWith(prefix)).map(([key, value]) => [key.slice(prefix.length), value]));
+        // The form renders a permission select on every row, so unchecked
+        // people and teams submit one too. Keep only the selected rows.
+        const userIds = body.userIds || [];
+        const teamIds = body.teamIds || [];
+        const permissions = (prefix, selectedIds) => Object.fromEntries(Object.entries(body)
+          .filter(([key]) => key.startsWith(prefix) && selectedIds.includes(key.slice(prefix.length)))
+          .map(([key, value]) => [key.slice(prefix.length), value]));
         await setArtifactSharing(store, sharingMatch[1], {
-          userIds: body.userIds || [], teamIds: body.teamIds || [],
-          userPermissions: permissions("userPermission:"), teamPermissions: permissions("teamPermission:")
+          userIds, teamIds,
+          userPermissions: permissions("userPermission:", userIds), teamPermissions: permissions("teamPermission:", teamIds)
         }, options);
       } else if (sharingMatch[3]) {
         await revokeShareLink(store, sharingMatch[1], sharingMatch[3], options);

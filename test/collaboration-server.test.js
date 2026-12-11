@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startServer } from "../src/server.js";
-import { createApiToken, createArtifact, createSession, createUser, getAccessMode, listArtifacts, listNotifications, openDatabase, updateArtifact } from "../src/lib/storage.js";
+import { createApiToken, createArtifact, createSession, createUser, getAccessMode, getArtifactSharing, listArtifacts, listNotifications, openDatabase, updateArtifact } from "../src/lib/storage.js";
 import { getNetworkPolicy, getPendingNetworkPolicy } from "../src/lib/network-policy.js";
 
 async function fixture(t) {
@@ -65,6 +65,22 @@ test("mode preview, permission forms, effective report, and personal inbox enfor
   assert.doesNotMatch(await (await get("/inbox", "reader")).text(), /Permission manual/);
   assert.equal((await post("/admin/access/preview", "owner", { mode: "public" })).status, 403);
   assert.equal((await post("/admin/access/preview", "admin", { mode: "public" }, { origin: "https://attacker.example" })).status, 403);
+});
+
+test("sharing form accepts the permission selects of unchecked rows like a browser submits them", async (t) => {
+  const { app, accounts, post } = await fixture(t);
+  const artifact = await createArtifact(app.store, { title: "Browser sharing", format: "text", content: "Body", ownerUserId: accounts.owner.user.id });
+  const root = `/artifacts/${artifact.id}`;
+  // A browser submits every row's select, checked or not.
+  const fields = [["userIds", accounts.editor.user.id]];
+  for (const who of ["reader", "commenter", "editor", "outsider"]) {
+    fields.push([`userPermission:${accounts[who].user.id}`, who === "editor" ? "edit" : "read"]);
+  }
+  const response = await post(`${root}/sharing`, "owner", fields);
+  assert.equal(response.status, 303);
+  const sharing = await getArtifactSharing(app.store, artifact.id, { includePermissions: true });
+  assert.deepEqual(sharing.userIds, [accounts.editor.user.id]);
+  assert.deepEqual(sharing.userPermissions, { [accounts.editor.user.id]: "edit" });
 });
 
 test("public share links are read-only, version scoped, revocable, and private-policy gated", async (t) => {
