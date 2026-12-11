@@ -82,6 +82,18 @@ Stable tool names:
 - `artifacty_info`: return store, browser URL, transport, and protocol information, plus `embeddings: { provider, model } | null` reporting whether a semantic-search embedding provider is configured.
 - `artifacty_wait`: `{ artifactId?, tag?, type?, timeoutMs }` blocks up to `timeoutMs` (default 30000, max 120000) for the first change event matching the filter, and returns it as `structuredContent.event`, or `{ timedOut: true }` if none arrived in time. It works over any transport, including stateless HTTP, where `resources/subscribe` cannot push notifications (see Resources below). Clients that cannot receive pushed notifications can use this long-poll operation.
 
+### Category tools
+
+Category tools require a signed-in personal user, such as a personal API token. An anonymous caller or a shared server token receives a tool error with `structuredContent.code === "forbidden"`. A token without the `write` scope cannot see or call the three write tools. Categories, team membership rules, and limits are the same as in the browser; see [Organizing artifacts](organizing-artifacts.md#let-an-agent-organize-categories).
+
+- `artifacty_category_list`: read-only. `{ artifactId? }` returns `{ categories, teams }`. Each category has `id`, `name`, `scope` (`personal` or `team`), `parentId`, `teamId`, `teamName`, `artifactCount` (artifacts readable by the caller), and `path`, a readable path such as `"Projects / Alpha"`. With `artifactId`, each category also reports `containsArtifact`. `teams` lists the teams in which the caller can create team categories.
+- `artifacty_category_create`: write. `{ name, scope?, teamId?, parentId? }` creates a category and returns it with its `path`. `scope` defaults to `personal`. A team category requires `teamId` and is visible to every member of that team. `parentId` must name a category in the same personal or team scope. A duplicate sibling name returns `CATEGORY_EXISTS`.
+- `artifacty_category_set_membership`: write. `{ categoryId, artifactIds, present, dryRun? }` adds 1 to 100 artifacts to one category (`present: true`) or removes them (`present: false`). Use it, for example, to remove a mistaken addition. Removing a membership does not change or delete the artifact. `dryRun` defaults to `false`.
+- `artifacty_category_suggest`: read-only. Pass exactly one of `artifactIds` (up to 50) or `uncategorized: true`, and optionally `categoryIds`, `limit` (1-10, default 3), and `minScore` (0-1, default 0.25). It never changes a category. The result has `method` (`semantic` or `lexical`), `embeddings` (`{ provider, model }` or `null`), `truncated`, `nextSteps`, and `suggestions`. Each suggestion has `artifactId`, `title`, `currentCategoryIds`, `semanticBaseline`, `noGoodMatch`, and ranked `candidates` with `categoryId`, `name`, `path`, `scope`, `teamId`, `teamName`, `score`, `signals`, `memberCount`, and `examples`. Categories that already contain the artifact are not candidates. `signals.semantic` is calibrated: many embedding models give unrelated text a high raw similarity, so the signal measures how far the similarity rises above `semanticBaseline`, the median similarity between the artifact and the other artifacts in the store. With fewer than 5 other stored embeddings, the baseline is 0 and the raw similarity is used. `semanticBaseline` is `null` when the artifact has no stored embedding. `nextSteps` tells the agent to show the suggestions to the person, ask which to apply, never apply them on its own, and treat team categories as shared with other people.
+- `artifacty_category_apply`: write. `{ changes: [{ categoryId, artifactId, present }], dryRun? }` applies 1 to 100 reviewed membership changes. **`dryRun` defaults to `true`**, so a call without it saves nothing and returns the plan. The agent must call it with `dryRun: true` first, show the plan to the person, and call it with `dryRun: false` only after the person approves.
+
+`artifacty_category_set_membership` and `artifacty_category_apply` return the same result: `{ dryRun, results, changedCount, undo }`. Each entry in `results` has `categoryId`, `categoryName`, `scope`, `teamId`, `artifactId`, `present`, `wasPresent`, and `changed`. `changed: false` means that the artifact was already in the requested state. `undo` lists the changes that reverse this call; pass it as `changes` to `artifacty_category_apply` with `dryRun: false` to reverse the applied changes. Both tools are all-or-nothing: if one category or artifact is missing or unreadable, the call returns `CATEGORY_NOT_FOUND` or `ARTIFACT_NOT_FOUND` and changes nothing. Invalid arguments return `INVALID_INPUT` or `invalid_arguments`. Each applied change writes a `category-artifact-add` or `category-artifact-remove` audit event.
+
 Tool schemas use Artifacty schema v1 formats and artifact types. During 0.x releases, maintainers may add optional
 properties. They should not rename existing properties without a documented
 migration.
@@ -159,6 +171,7 @@ Prompt names:
 - `artifacty_test_report`
 - `artifacty_visual_qa`
 - `artifacty_release_notes`
+- `artifacty_categorize`
 
 Each prompt returns one user message. The message instructs an agent to create
 or update an artifact with searchable `artifactType`, `sourceAgent`, and tags.
@@ -171,6 +184,13 @@ For a short review with a few findings, `artifacty_review` recommends
 `artifacty_comment`. It recommends `artifacty_set_review_status` to record the
 verdict. Longer reviews and reviews of multiple files use a separate review
 artifact.
+
+`artifacty_categorize` does not create an artifact. It accepts optional
+`artifactIds` (comma-separated) and `goal`, and walks the agent through
+`artifacty_category_suggest`, showing the suggestions to the person, an
+`artifacty_category_apply` dry run, the person's confirmation, and the final
+apply with `dryRun: false`. Without `artifactIds`, it organizes uncategorized
+artifacts.
 
 ## OpenAPI
 

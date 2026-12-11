@@ -287,6 +287,7 @@ Then run `/mcp` inside Gemini CLI to confirm that the Artifacty tools are connec
 - Find and read (read-only): `artifacty_find_related`, `artifacty_list`, `artifacty_get`, `artifacty_diff`, `artifacty_audit`, `artifacty_info`, and `artifacty_wait`.
 - Connect and review: `artifacty_link`, `artifacty_unlink`, `artifacty_comment`, `artifacty_resolve_comment`, and `artifacty_set_review_status`.
 - Organize and explain: `artifacty_collection_create`, `artifacty_collection_update`, and `artifacty_explain`.
+- Categories: `artifacty_category_list` and `artifacty_category_suggest` (read-only), and `artifacty_category_create`, `artifacty_category_set_membership`, and `artifacty_category_apply`. These tools require a signed-in personal user. An agent shows category suggestions to you and changes categories only after you approve a dry-run plan; see [Let an agent organize categories](organizing-artifacts.md#let-an-agent-organize-categories).
 
 Mutating MCP tools scan content for common API keys and private keys before storage. Pass `allowSecrets: true` only for intentional exceptions.
 
@@ -328,6 +329,7 @@ Prompt templates:
 - `artifacty_test_report`: verification evidence.
 - `artifacty_visual_qa`: screenshot/media/browser evidence.
 - `artifacty_release_notes`: release notes with publish evidence and risks.
+- `artifacty_categorize`: suggest categories, review them with you, and apply only the changes you approve.
 
 See [mcp-public-api.md](mcp-public-api.md) for the public MCP surface.
 

@@ -54,6 +54,18 @@ Artifacty의 MCP 서버는 에이전트 간 연동을 위한 기본 인터페이
 - `artifacty_info`: 저장소, 브라우저 URL, 전송 방식, 프로토콜 정보를 반환합니다. 의미 검색용 임베딩 제공자의 설정 여부를 알리는 `embeddings: { provider, model } | null`도 포함합니다.
 - `artifacty_wait`: `{ artifactId?, tag?, type?, timeoutMs }`로 필터와 대기 시간을 지정합니다. `timeoutMs` 동안 필터와 일치하는 첫 변경 이벤트를 기다리며, 기본값은 30000, 최댓값은 120000입니다. 이벤트가 오면 `structuredContent.event`로 반환하고, 시간 안에 오지 않으면 `{ timedOut: true }`를 반환합니다. 모든 전송 방식에서 작동합니다. `resources/subscribe`가 알림을 푸시할 수 없는 상태 비저장 HTTP 전송도 포함합니다(아래 리소스 절 참조). 푸시 알림을 받을 수 없는 클라이언트가 사용할 수 있는 롱 폴링 기능입니다.
 
+### 카테고리 도구
+
+카테고리 도구는 개인 API 토큰처럼 개인 사용자를 식별하는 인증이 필요합니다. 익명 호출자나 공유 서버 토큰은 `structuredContent.code === "forbidden"`인 도구 오류를 받습니다. `write` 범위가 없는 토큰은 쓰기 도구 세 개를 목록에서 볼 수 없고 호출할 수도 없습니다. 카테고리, 팀 구성원 규칙, 한도는 브라우저와 같습니다. 자세한 내용은 [아티팩트 정리](organizing-artifacts.md#에이전트에게-카테고리-정리-맡기기)를 참고하세요.
+
+- `artifacty_category_list`: 읽기 전용입니다. `{ artifactId? }`를 받아 `{ categories, teams }`를 반환합니다. 각 카테고리에는 `id`, `name`, `scope`(`personal` 또는 `team`), `parentId`, `teamId`, `teamName`, `artifactCount`(호출자가 읽을 수 있는 아티팩트 수), 그리고 `"Projects / Alpha"`처럼 읽기 쉬운 경로인 `path`가 들어 있습니다. `artifactId`를 지정하면 각 카테고리에 `containsArtifact`도 표시합니다. `teams`는 호출자가 팀 카테고리를 만들 수 있는 팀 목록입니다.
+- `artifacty_category_create`: 쓰기 도구입니다. `{ name, scope?, teamId?, parentId? }`로 카테고리를 만들고, `path`를 포함해 반환합니다. `scope`의 기본값은 `personal`입니다. 팀 카테고리에는 `teamId`가 필요하며, 해당 팀의 모든 구성원이 볼 수 있습니다. `parentId`는 같은 개인 또는 팀 범위의 카테고리여야 합니다. 같은 부모 아래에 이름이 겹치면 `CATEGORY_EXISTS`를 반환합니다.
+- `artifacty_category_set_membership`: 쓰기 도구입니다. `{ categoryId, artifactIds, present, dryRun? }`로 아티팩트 1~100개를 카테고리 하나에 추가(`present: true`)하거나 제거(`present: false`)합니다. 예를 들어 잘못 추가한 아티팩트를 뺄 때 사용합니다. 소속을 제거해도 아티팩트는 바뀌거나 삭제되지 않습니다. `dryRun`의 기본값은 `false`입니다.
+- `artifacty_category_suggest`: 읽기 전용입니다. `artifactIds`(최대 50개)와 `uncategorized: true` 중 정확히 하나를 전달하고, 필요하면 `categoryIds`, `limit`(1~10, 기본 3), `minScore`(0~1, 기본 0.25)를 함께 전달합니다. 카테고리를 변경하지 않습니다. 결과에는 `method`(`semantic` 또는 `lexical`), `embeddings`(`{ provider, model }` 또는 `null`), `truncated`, `nextSteps`, `suggestions`가 있습니다. 각 제안에는 `artifactId`, `title`, `currentCategoryIds`, `semanticBaseline`, `noGoodMatch`와 순위가 매겨진 `candidates`가 들어 있습니다. 후보에는 `categoryId`, `name`, `path`, `scope`, `teamId`, `teamName`, `score`, `signals`, `memberCount`, `examples`가 있습니다. 아티팩트가 이미 속한 카테고리는 후보에서 제외합니다. 많은 임베딩 모델은 관련 없는 텍스트에도 높은 유사도를 내므로 `signals.semantic`은 보정한 값입니다. 이 값은 유사도가 `semanticBaseline`보다 얼마나 높은지를 나타냅니다. `semanticBaseline`은 해당 아티팩트와 저장소의 다른 아티팩트 사이 유사도의 중앙값입니다. 저장된 다른 임베딩이 5개보다 적으면 기준선을 0으로 두고 원래 유사도를 그대로 사용합니다. 아티팩트에 저장된 임베딩이 없으면 `semanticBaseline`은 `null`입니다. `nextSteps`는 에이전트에게 제안을 사람에게 보여 주고 무엇을 적용할지 묻도록 안내합니다. 또한 스스로 적용하지 말고, 팀 카테고리는 다른 사람과 공유된다는 점을 고려하라고 안내합니다.
+- `artifacty_category_apply`: 쓰기 도구입니다. `{ changes: [{ categoryId, artifactId, present }], dryRun? }`로 검토를 마친 소속 변경 1~100건을 적용합니다. **`dryRun`의 기본값은 `true`**이므로, 이 값을 생략하면 아무것도 저장하지 않고 계획만 반환합니다. 에이전트는 먼저 `dryRun: true`로 호출해 계획을 사람에게 보여 주고, 사람이 승인한 뒤에만 `dryRun: false`로 다시 호출해야 합니다.
+
+`artifacty_category_set_membership`과 `artifacty_category_apply`는 같은 형태의 결과 `{ dryRun, results, changedCount, undo }`를 반환합니다. `results`의 각 항목에는 `categoryId`, `categoryName`, `scope`, `teamId`, `artifactId`, `present`, `wasPresent`, `changed`가 있습니다. `changed: false`는 아티팩트가 이미 요청한 상태였다는 뜻입니다. `undo`에는 이번 호출을 되돌리는 변경 목록이 들어 있습니다. 적용한 변경을 되돌리려면 이 목록을 `changes`로 넣고 `dryRun: false`로 `artifacty_category_apply`를 호출하세요. 두 도구 모두 전부 적용하거나 전혀 적용하지 않습니다. 카테고리나 아티팩트 하나라도 없거나 읽을 수 없으면 `CATEGORY_NOT_FOUND` 또는 `ARTIFACT_NOT_FOUND`를 반환하고 아무것도 바꾸지 않습니다. 잘못된 인수에는 `INVALID_INPUT` 또는 `invalid_arguments`를 반환합니다. 적용된 변경마다 `category-artifact-add` 또는 `category-artifact-remove` 감사 이벤트를 기록합니다.
+
 도구 스키마는 Artifacty 스키마 v1의 형식과 아티팩트 유형을 사용합니다. 0.x 릴리스에서는 유지보수 담당자가 선택적 속성을 추가할 수 있습니다. 기존 속성의 이름은 마이그레이션을 문서화하지 않고 변경하지 않는 것이 좋습니다.
 
 저장소 검증 오류와 찾을 수 없음 오류에는 프로그램에서 처리할 수 있는 `code`가 포함됩니다. 관계와 댓글 오류도 여기에 해당합니다. `tools/call`은 JSON-RPC 프로토콜 오류 대신 `isError: true` 도구 결과와 `structuredContent.code`를 반환합니다. 오류 코드에는 `INVALID_RELATION`, `SELF_RELATION`, `ARTIFACT_NOT_FOUND`, `RELATION_NOT_FOUND`, `COMMENT_NOT_FOUND`, `THREAD_TOO_DEEP`, `COMMENT_TOO_LARGE`, `INVALID_REVIEW_STATUS` 등이 있습니다. 클라이언트는 오류 메시지 텍스트를 파싱하지 않고 코드를 사용할 수 있습니다.
@@ -112,12 +124,15 @@ streamable-HTTP `/mcp` 전송은 POST 요청마다 상태를 유지하지 않는
 - `artifacty_test_report`
 - `artifacty_visual_qa`
 - `artifacty_release_notes`
+- `artifacty_categorize`
 
 각 프롬프트는 사용자 메시지 하나를 반환합니다. 이 메시지는 검색 가능한 `artifactType`, `sourceAgent`, 태그를 포함해 아티팩트를 생성하거나 수정하도록 에이전트에 지시합니다. 프롬프트는 `artifactId`, `goal`, `scope`, `target`, `version` 같은 선택적 컨텍스트 인수를 받습니다.
 
 `artifacty_handoff`와 `artifacty_review`는 생성·수정 호출에 `relations`를 전달하도록 추가로 지시해 Artifacty가 관계 그래프를 자동으로 구성하도록 합니다. `artifacty_handoff`는 `relations: [{ toId: <source artifact ID>, relation: "derived-from" }]`를, `artifacty_review`는 `relations: [{ toId: <reviewed artifact ID>, relation: "reviews" }]`를 권장합니다.
 
 발견 사항이 몇 개뿐인 짧은 리뷰에서는 `artifacty_review`가 `artifacty_comment`를 권장합니다. 리뷰 판단을 기록할 때는 `artifacty_set_review_status`를 권장합니다. 긴 리뷰와 여러 파일을 대상으로 하는 리뷰는 별도의 리뷰 아티팩트를 사용합니다.
+
+`artifacty_categorize`는 아티팩트를 만들지 않습니다. 선택적인 `artifactIds`(쉼표로 구분)와 `goal`을 받습니다. 이 프롬프트는 에이전트에게 다음 순서를 안내합니다. `artifacty_category_suggest`로 제안을 받고, 제안을 사람에게 보여 주고, `artifacty_category_apply`를 시험 실행(dry run)하고, 사람의 확인을 받은 뒤, `dryRun: false`로 최종 적용합니다. `artifactIds`를 생략하면 카테고리가 없는 아티팩트를 정리합니다.
 
 ## OpenAPI
 
