@@ -66,7 +66,7 @@ function fakeNode(tag = 'div') {
 function navigationFixture(selected = '') {
   const makeNavigation = () => {
     const navigation = fakeNode('details');
-    navigation.dataset = { categoryUser: 'u', categoryMessages: JSON.stringify({personal:'Personal',teams:'Teams',added:'Added {count} to {name}',undone:'Undone',choose:'Add',saving:'Saving',remove:'Remove',removeFrom:'Remove from {name}',removed:'Removed {count} from {name}',removalUndone:'Removal undone'}), categoryHome:'/', categorySelected:selected };
+    navigation.dataset = { categoryUser: 'u', categoryMessages: JSON.stringify({personal:'Personal',teams:'Teams',added:'Added {count} to {name}',undone:'Undone',choose:'Add',saving:'Saving',remove:'Remove',removeFrom:'Remove from {name}',removed:'Removed {count} from {name}',removalUndone:'Removal undone',moved:'Moved {count} to {name}',copied:'Copied {count} to {name}',moveHint:'Move to {name} · hold {key} to copy',copyHint:'Copy to {name} · hold {key} to move',copyOnlyHint:'Copy to {name}',changeUndone:'Change undone',alreadyIncluded:'Already in {name}',error:'Could not save'}), categoryHome:'/', categorySelected:selected };
     navigation.fields = { '[data-category-tree]':fakeNode(), '[data-category-nav-status]':fakeNode('p'), '[data-category-undo]':fakeNode('button') };
     navigation.querySelector = selector => navigation.fields[selector];
     return navigation;
@@ -210,4 +210,136 @@ test('manager parent fields escape source data and omit cyclic parent choices', 
   assert.doesNotMatch(html,/<script>/);
   const encoded=html.match(/id="category-data">([^<]*)<\/script>/)[1];
   assert.equal(JSON.parse(encoded)[0].name,'Root<script>');
+});
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+function findDropLink(node, id) {
+  if (node.dataset?.categoryDropId === id) return node;
+  for (const child of node.children || []) { const found = findDropLink(child, id); if (found) return found; }
+  return null;
+}
+function dragData() {
+  return { types:['application/x-artifacty-artifacts'], data:{}, setData(type,value){this.data[type]=value;}, getData(type){return this.data[type];} };
+}
+function membershipFetcher(calls, { categories, preferences }) {
+  return async (url, options) => {
+    calls.push({url,options});
+    if (url === '/api/categories') return {ok:true,json:async()=>({categories,preferences})};
+    const body = JSON.parse(options.body);
+    return {ok:true,json:async()=>({results:body.changes.map(change=>({...change,wasPresent:!change.present,changed:true})),undo:body.changes.map(change=>({...change,present:!change.present})),changedCount:body.changes.length})};
+  };
+}
+const twoCategories = [{id:'c',name:'Research',scope:'personal'},{id:'d',name:'Drafts',scope:'personal'}];
+
+test('a category-filtered list moves dropped rows by default, copies with Ctrl on Windows, and undo restores them', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const {document,navigations,row} = navigationFixture('c');
+  const calls = [];
+  await enhanceCategoryNavigation(document, membershipFetcher(calls, {categories:twoCategories, preferences:{categoryDragDefault:'move'}}), null, {platform:'Win32'});
+  const link = findDropLink(navigations[0].fields['[data-category-tree]'], 'd');
+  const own = findDropLink(navigations[0].fields['[data-category-tree]'], 'c');
+  const status = () => navigations[0].fields['[data-category-nav-status]'].textContent;
+
+  const dataTransfer = dragData();
+  row.listeners.dragstart({dataTransfer,target:row});
+  assert.equal(dataTransfer.effectAllowed,'copyMove');
+  let prevented = false;
+  own.listeners.dragover({dataTransfer,preventDefault(){prevented=true;}});
+  assert.equal(prevented,false,'the filtering category is not a drop target');
+  link.listeners.dragover({dataTransfer,ctrlKey:false,preventDefault(){prevented=true;}});
+  assert.equal(prevented,true);
+  assert.equal(dataTransfer.dropEffect,'move');
+  assert.equal(status(),'Move to Drafts · hold Ctrl to copy');
+  link.listeners.dragover({dataTransfer,ctrlKey:true,preventDefault(){}});
+  assert.equal(dataTransfer.dropEffect,'copy');
+  assert.equal(status(),'Copy to Drafts · hold Ctrl to move');
+
+  link.listeners.drop({dataTransfer,ctrlKey:false,preventDefault(){}});
+  await settle(); await settle();
+  const post = calls.at(-1);
+  assert.equal(post.url,'/api/category-memberships');
+  assert.equal(post.options.method,'POST');
+  assert.deepEqual(JSON.parse(post.options.body).changes,[{categoryId:'c',artifactId:'a',present:false},{categoryId:'d',artifactId:'a',present:true}]);
+  assert.equal(row.hidden,true,'moved rows leave the filtered list');
+  for (const nav of navigations) {
+    assert.equal(nav.fields['[data-category-nav-status]'].textContent,'Moved 1 to Drafts');
+    assert.equal(nav.fields['[data-category-undo]'].hidden,false);
+  }
+  await navigations[1].fields['[data-category-undo]'].listeners.click();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body).changes,[{categoryId:'c',artifactId:'a',present:true},{categoryId:'d',artifactId:'a',present:false}]);
+  assert.equal(row.hidden,false);
+  assert.equal(status(),'Change undone');
+  for (const nav of navigations) assert.equal(nav.fields['[data-category-undo]'].hidden,true);
+
+  row.listeners.dragstart({dataTransfer,target:row});
+  link.listeners.drop({dataTransfer,ctrlKey:true,preventDefault(){}});
+  await settle(); await settle();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body).changes,[{categoryId:'d',artifactId:'a',present:true}]);
+  assert.equal(row.hidden,false,'copied rows stay in the filtered list');
+  assert.equal(status(),'Copied 1 to Drafts');
+  row.listeners.dragend();
+});
+
+test('a copy default with Option on macOS moves; Ctrl on macOS does not', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const {document,navigations,row} = navigationFixture('c');
+  const calls = [];
+  await enhanceCategoryNavigation(document, membershipFetcher(calls, {categories:twoCategories, preferences:{categoryDragDefault:'copy'}}), null, {platform:'MacIntel'});
+  const link = findDropLink(navigations[0].fields['[data-category-tree]'], 'd');
+  const dataTransfer = dragData();
+  row.listeners.dragstart({dataTransfer,target:row});
+  link.listeners.dragover({dataTransfer,ctrlKey:true,preventDefault(){}});
+  assert.equal(dataTransfer.dropEffect,'copy');
+  assert.equal(navigations[0].fields['[data-category-nav-status]'].textContent,'Copy to Drafts · hold ⌥ to move');
+  link.listeners.drop({dataTransfer,altKey:true,preventDefault(){}});
+  await settle(); await settle();
+  assert.equal(JSON.parse(calls.at(-1).options.body).changes.length,2);
+  assert.equal(row.hidden,true);
+});
+
+test('a read-only filtering category only copies, and unfiltered drops still add', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const readonly = navigationFixture('c');
+  const calls = [];
+  await enhanceCategoryNavigation(readonly.document, membershipFetcher(calls, {categories:[{...twoCategories[0],canWrite:false},twoCategories[1]], preferences:{categoryDragDefault:'move'}}), null, {platform:'Win32'});
+  const target = findDropLink(readonly.navigations[0].fields['[data-category-tree]'], 'd');
+  const dataTransfer = dragData();
+  readonly.row.listeners.dragstart({dataTransfer,target:readonly.row});
+  target.listeners.drop({dataTransfer,preventDefault(){}});
+  await settle(); await settle();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body).changes,[{categoryId:'d',artifactId:'a',present:true}]);
+  assert.equal(readonly.row.hidden,false);
+
+  const unfiltered = navigationFixture('');
+  const plain = [];
+  await enhanceCategoryNavigation(unfiltered.document, async (url, options) => { plain.push({url,options}); return {ok:true,json:async()=>url==='/api/categories'?{categories:twoCategories,preferences:{categoryDragDefault:'move'}}:{changed:true}}; }, null, {platform:'Win32'});
+  const link = findDropLink(unfiltered.navigations[0].fields['[data-category-tree]'], 'd');
+  const transfer = dragData();
+  unfiltered.row.listeners.dragstart({dataTransfer:transfer,target:unfiltered.row});
+  assert.equal(transfer.effectAllowed,'copy');
+  link.listeners.dragover({dataTransfer:transfer,ctrlKey:true,preventDefault(){}});
+  assert.equal(transfer.dropEffect,'copy');
+  link.listeners.drop({dataTransfer:transfer,ctrlKey:true,preventDefault(){}});
+  await settle(); await settle();
+  assert.deepEqual([plain.at(-1).url,plain.at(-1).options.method],['/api/categories/d/artifacts/a','PUT']);
+});
+
+test('the built tree is saved per user in sessionStorage so the next page can paint it before the API answers', async () => {
+  const { enhanceCategoryNavigation, CATEGORY_TREE_SNAPSHOT_PREFIX } = await import('../src/client/categories.js');
+  const { document, navigations } = navigationFixture();
+  navigations[0].fields['[data-category-tree]'].innerHTML = '<details>tree</details>';
+  const saved = new Map();
+  const session = { setItem: (key, value) => saved.set(key, value), getItem: (key) => saved.get(key) ?? null };
+  await enhanceCategoryNavigation(document, async () => ({ ok: true, json: async () => ({ categories: [{ id: 'c', name: 'Research', scope: 'personal' }] }) }), null, { sessionStorage: session });
+  assert.equal(CATEGORY_TREE_SNAPSHOT_PREFIX, 'artifacty.category-tree-html.');
+  assert.equal(saved.get('artifacty.category-tree-html.u'), '<details>tree</details>');
+});
+
+test('blocked sessionStorage does not stop the sidebar tree', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const { document, navigations } = navigationFixture();
+  navigations[0].fields['[data-category-tree]'].innerHTML = '<p></p>';
+  const session = { setItem() { throw new Error('QuotaExceededError'); } };
+  await enhanceCategoryNavigation(document, async () => ({ ok: true, json: async () => ({ categories: [{ id: 'c', name: 'Research', scope: 'personal' }] }) }), null, { sessionStorage: session });
+  assert.ok(navigations.every((nav) => nav.fields['[data-category-tree]'].children.length > 0));
 });

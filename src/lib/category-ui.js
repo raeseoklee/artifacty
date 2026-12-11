@@ -41,7 +41,7 @@ export function renderCategoryFilter({ categories, selected, view }) {
 export function renderCategoriesBody({ categories, teams, artifact, view, user }) {
   const messages = Object.fromEntries(["saving", "saved", "error", "deleteConfirm", "count", "countOne", "root", "hasChildren"].map((key) => [key, view.raw(`category.${key}`, key === "count" ? { count: "{count}" } : {})]));
   return `<main id="main-content" class="settings-page artifact-view" data-category-manager data-artifact-id="${escape(artifact?.id || "")}" data-artifact-archived="${artifact?.archivedAt ? "true" : "false"}">
-    <div class="dashboard-heading"><h1>${view.text("category.title")}</h1><a href="${view.href("/")}">${view.text("nav.artifacts")}</a></div>
+    <div class="dashboard-heading"><h1>${view.text("category.title")}</h1><nav><a href="${view.href("/")}">${view.text("nav.artifacts")}</a><a class="btn btn-primary" href="${view.href("/categories/organize")}">${view.text("category.organize")}</a></nav></div>
     <p class="muted">${view.text("category.help")}</p><p class="muted">${view.text("category.hierarchyHelp")}</p>
     ${artifact ? `<section class="meta-card category-artifact-summary"><h2><a href="${view.href(`/artifacts/${encodeURIComponent(artifact.id)}`)}">${escape(artifact.title)}</a></h2><p>${view.text("category.membershipHelp")}</p></section>` : ""}
     <div class="category-teams"><strong>${view.text(user?.role === "admin" ? "category.managedTeams" : "category.yourTeams")}</strong><span>${teams.length ? teams.map((team) => `<span class="tag">${escape(team.name)}</span>`).join(" ") : view.text("category.noTeams")}</span>${user?.role === "admin" ? `<a href="${view.href("/admin/access")}">${view.text("category.manageTeams")}</a>` : `<span class="muted">${view.text("category.teamHelp")}</span>`}</div>
@@ -71,12 +71,12 @@ export function renderCategoriesBody({ categories, teams, artifact, view, user }
 // Keeping this shell independent of category data lets every page share it.
 export function renderCategoryNavigation({ user, view }) {
   if (!user) return "";
-  const keys = ["allArtifacts", "manage", "personal", "teams", "empty", "loadError", "added", "alreadyIncluded", "undo", "undone", "choose", "dropHint", "partialError", "selectionLimit", "saving", "error", "remove", "removeFrom", "removed", "notIncluded", "removalUndone", "partialRemoveError"];
-  const messages = Object.fromEntries(keys.map(key => [key, view.raw(`category.${key}`, { count: "{count}", name: "{name}" })]));
+  const keys = ["allArtifacts", "manage", "personal", "teams", "empty", "loadError", "added", "alreadyIncluded", "undo", "undone", "choose", "dropHint", "partialError", "selectionLimit", "saving", "error", "remove", "removeFrom", "removed", "notIncluded", "removalUndone", "partialRemoveError", "moved", "copied", "moveHint", "copyHint", "copyOnlyHint", "changeUndone"];
+  const messages = Object.fromEntries(keys.map(key => [key, view.raw(`category.${key}`, { count: "{count}", name: "{name}", key: "{key}" })]));
   const current = new URL(view.currentPath || "/", "http://artifacty.local");
   return `<details class="category-navigation" data-category-navigation data-category-user="${escape(user.id)}" data-category-selected="${escape(current.searchParams.get("categoryId") || "")}" data-category-home="${escape(view.href("/"))}" data-category-messages="${escape(JSON.stringify(messages))}" open>
     <summary>${view.text("category.navigation")}</summary>
-    <div class="category-navigation-content"><a class="category-all-link" href="${view.href("/")}">${view.text("category.allArtifacts")}</a><div data-category-tree></div><a class="category-manage-link" href="${view.href("/categories")}">${view.text("category.manage")}</a></div>
+    <div class="category-navigation-content"><a class="category-all-link" href="${view.href("/")}">${view.text("category.allArtifacts")}</a><div data-category-tree></div><a class="category-manage-link" href="${view.href("/categories/organize")}">${view.text("category.organize")}</a><a class="category-manage-link" href="${view.href("/categories")}">${view.text("category.manage")}</a></div>
     <p class="category-navigation-status" data-category-nav-status role="status" aria-live="polite"></p><button class="btn btn-outline-secondary category-undo" type="button" data-category-undo hidden>${view.text("category.undo")}</button>
-  </details>`;
+  </details><script src="/assets/category-tree-boot.js"></script>`;
 }

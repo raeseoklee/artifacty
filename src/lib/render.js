@@ -1,8 +1,10 @@
 import { currentDisplayTimeZone, supportedDisplayTimeZones } from "./display-settings.js";
 import { renderCategoryFilter, renderCategoriesBody, renderCategoryNavigation, categoryPathLabel } from "./category-ui.js";
+import { renderCategoryOrganizerBody } from "./category-organizer-ui.js";
 import { parseCollection } from "./collections.js";
 import { renderExplainer } from "./render-explainer.js";
 import { uiIcon } from "./ui-icons.js";
+import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "../client/sidebar-width.js";
 import { readFileSync } from "node:fs";
 import { Marked } from "marked";
 import { EDITOR_CLIENT_PATH, REACT_BUNDLE_PATH, VIEWER_CLIENT_PATH, editorImportMapJson } from "./editor-assets.js";
@@ -54,6 +56,13 @@ export function renderCategoriesPage({ categories, teams, artifact, user, locale
       @media(max-width:480px){[data-category-manager] .category-row,[data-category-manager] .category-row-membership{grid-template-columns:minmax(0,1fr);gap:.8rem}[data-category-manager] .category-row button{justify-self:start}}
     </style>`,
     afterBody: "" });
+}
+
+export function renderCategoryOrganizerPage({ user, locale = DEFAULT_LOCALE, currentPath = "/categories/organize" }) {
+  const view = viewContext(locale, currentPath);
+  return pageShell({ title: view.raw("organizer.title"), locale: view.locale,
+    body: workspaceHeader(user, view) + renderCategoryOrganizerBody({ view }),
+    afterBody: '<script type="module" src="/assets/category-organizer.js"></script>' });
 }
 
 export function renderDashboard({ artifacts, baseUrl, filters = {}, pagination, locale = DEFAULT_LOCALE, currentPath = "/", user = null, savedViews = [], categories = [], embeddingsAvailable = false }) {
@@ -738,8 +747,9 @@ export function renderAccessRequestSentPage({ user = null, locale = DEFAULT_LOCA
   });
 }
 
-export function renderAccountPage({ baseUrl, user, tokens = [], createdToken = "", privateArtifacts = [], locale = DEFAULT_LOCALE, currentPath = "/account" }) {
+export function renderAccountPage({ baseUrl, user, tokens = [], createdToken = "", privateArtifacts = [], preferences = {}, locale = DEFAULT_LOCALE, currentPath = "/account" }) {
   const view = viewContext(locale, currentPath);
+  const dragDefault = preferences?.categoryDragDefault === "copy" ? "copy" : "move";
   const privateArtifactRows = privateArtifacts.map((artifact) => `
     <tr>
       <td><a href="${view.href(`/artifacts/${encodeURIComponent(artifact.id)}`)}">${escapeHtml(artifact.title)}</a></td>
@@ -785,6 +795,17 @@ export function renderAccountPage({ baseUrl, user, tokens = [], createdToken = "
           <p><strong>${escapeHtml(user.name)}</strong></p>
           <p>${escapeHtml(user.email)}</p>
           <p>${view.text("ui.role")}: ${view.text(`ui.role.${user.role}`)}</p>
+        </section>
+        <section class="meta-card account-preferences" id="preferences">
+          <h2>${view.text("preferences.title")}</h2>
+          <form class="editor-form account-preferences-form" method="post" action="/account/preferences">${localeInput(view.locale)}
+            <fieldset class="preference-choice" aria-describedby="category-drag-help">
+              <legend>${view.text("preferences.dragDefault")}</legend>
+              ${["move", "copy"].map((value) => `<label class="checkbox-field"><input type="radio" class="form-check-input" name="categoryDragDefault" value="${value}"${dragDefault === value ? " checked" : ""}> ${view.text(value === "move" ? "preferences.dragMove" : "preferences.dragCopy")}</label>`).join("")}
+            </fieldset>
+            <p class="muted" id="category-drag-help">${view.text("preferences.dragHelp")}</p>
+            <div><button type="submit" class="btn btn-primary">${view.text("preferences.save")}</button></div>
+          </form>
         </section>
         <section class="meta-card">
           <h2>${view.text("tokens.createTitle")}</h2>
@@ -2418,7 +2439,7 @@ export function pageShell({ title, body, head = "", afterBody = "", locale = DEF
 <head>
   <meta charset="utf-8">
   <script src="/assets/theme.js"></script><script type="module" src="/assets/auto-apply.js"></script>
-  <script src="/assets/sidebar.js"></script>
+  <script src="/assets/sidebar.js"></script><script type="module" src="/assets/sidebar-width.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>${escapeHtml(title)}</title>
@@ -2695,6 +2716,7 @@ ${darkThemeVariables}
     .theme-choices .btn[aria-pressed="true"] { background: var(--thumb); color: var(--label); box-shadow: var(--shadow-thumb); }
     .theme-choices .ui-icon { width: 15px; height: 15px; }
     .workspace-header .sidebar-toggle { display: none; }
+    .sidebar-resize { display: none; }
     .sidebar-toggle > span:not([hidden]) { display: flex; align-items: center; }
     .nav-form { display: inline-flex; margin: 0; }
     @media (min-width: 1100px) {
@@ -2719,6 +2741,14 @@ ${darkThemeVariables}
       .sidebar-toggle:not([hidden]) { display: inline-flex; position: static; width: 28px; height: 28px; min-height: 28px; padding: 0; flex-shrink: 0; color: var(--label-2); }
       .sidebar-toggle .ui-icon { width: 18px; height: 18px; }
       :root[data-sidebar="collapsed"] { --sidebar-w: 60px; }
+      :root:not([data-sidebar="collapsed"]) { --sidebar-w: min(var(--sidebar-width, ${SIDEBAR_WIDTH_DEFAULT}px), 45vw); }
+      .sidebar-resize { display: block; position: fixed; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 4px); z-index: 21; width: 9px; cursor: col-resize; touch-action: none; outline: none; }
+      .sidebar-resize::after { content: ""; position: absolute; inset: 0 3px; border-radius: 2px; background: transparent; transition: background-color 0.12s ease-out; }
+      .sidebar-resize:is(:hover, .is-dragging)::after { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+      .sidebar-resize:focus-visible::after { background: var(--accent); }
+      :root[data-sidebar="collapsed"] .sidebar-resize { display: none; }
+      :root[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
+      :root[data-sidebar-resizing] iframe { pointer-events: none; }
       .workspace-header { overflow-x: hidden; }
       .workspace-header nav a, .workspace-dropdown summary { white-space: nowrap; }
       :root[data-sidebar="collapsed"] .workspace-header { padding: var(--sp-3) 10px; }
@@ -3965,7 +3995,7 @@ function workspaceHeader(user, view) {
   return `<a class="workspace-skip" href="#main-content">${view.text("nav.skip")}</a><header class="workspace-header"><div class="workspace-brand-row"><a class="workspace-brand" aria-label="Artifacty" href="${view.href("/")}">${brandMark()}<span class="workspace-brand-name">artifacty</span></a><button type="button" class="sidebar-toggle btn btn-ghost" data-sidebar-toggle hidden aria-expanded="true" aria-label="${view.attr("nav.collapseSidebar")}" title="${view.attr("nav.collapseSidebar")}" data-collapse-label="${view.attr("nav.collapseSidebar")}" data-expand-label="${view.attr("nav.expandSidebar")}"><span data-sidebar-collapse-icon>${uiIcon("layout-sidebar-left-collapse")}</span><span data-sidebar-expand-icon hidden>${uiIcon("layout-sidebar-left-expand")}</span></button></div>
     <nav class="workspace-desktop" aria-label="${view.attr("dashboard.navigation")}">${links}</nav>
     <details class="workspace-mobile"><summary>${uiIcon("menu-2", { size: 16 })}<span>${view.text("dashboard.more")}</span></summary><nav aria-label="${view.attr("dashboard.navigation")}">${links}</nav></details>
-  </header>`;
+  </header><div class="sidebar-resize" data-sidebar-resize role="separator" aria-orientation="vertical" tabindex="0" aria-label="${view.attr("nav.resizeSidebar")}" aria-valuemin="${SIDEBAR_WIDTH_MIN}" aria-valuemax="${SIDEBAR_WIDTH_MAX}" aria-valuenow="${SIDEBAR_WIDTH_DEFAULT}" title="${view.attr("nav.resizeSidebar")}"></div>`;
 }
 
 

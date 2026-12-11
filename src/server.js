@@ -130,6 +130,7 @@ import {
   renderExplainerDraftPage,
   renderAccountPage,
   renderCategoriesPage,
+  renderCategoryOrganizerPage,
   renderAdminBackupPage,
   renderAdminAccessPage,
   renderAccessModePreviewPage,
@@ -468,6 +469,9 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   if (method === "GET" && pathname === "/assets/categories.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "categories.js"), headOnly, request);
   }
+  if (method === "GET" && pathname === "/assets/category-organizer.js") {
+    return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "category-organizer.js"), headOnly, request);
+  }
   if (method === "GET" && pathname === "/assets/explainers.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "explainers.js"), headOnly, request);
   }
@@ -486,6 +490,12 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   }
   if (method === "GET" && pathname === "/assets/auto-apply.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "auto-apply.js"), headOnly, request);
+  }
+  if (method === "GET" && pathname === "/assets/sidebar-width.js") {
+    return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "sidebar-width.js"), headOnly, request);
+  }
+  if (method === "GET" && pathname === "/assets/category-tree-boot.js") {
+    return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "category-tree-boot.js"), headOnly, request);
   }
   if (method === "GET" && pathname === "/assets/sidebar.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "sidebar.js"), headOnly, request);
@@ -1431,6 +1441,11 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     // API permission checks and attribution follow the checked credential,
     // never a different account's browser cookie.
     currentUser = request.artifactyAuth.user || null;
+  }
+
+  if (method === "GET" && pathname === "/categories/organize") {
+    if (!currentUser) return sendRedirect(response, localizedHref("/login", locale));
+    return sendHtml(response, renderCategoryOrganizerPage({ user: currentUser, locale, currentPath }), 200, headOnly);
   }
 
   if (method === "GET" && pathname === "/categories") {
