@@ -78,6 +78,28 @@ export function categoryArtifactPredicate(db, categoryId, access, prefix = "") {
   };
 }
 
+// SQL for "belongs to none of the caller's accessible categories". `access`
+// must already be resolved by currentCategoryAccess; `outerId` is the
+// qualified artifact id column of the enclosing query.
+export function uncategorizedArtifactClause(access, outerId) {
+  // A bare "id" would bind to the inner categories table, so require a qualified column.
+  if (!["a.id", "artifacts.id"].includes(outerId)) throw new Error("Invalid artifact SQL column");
+  const readable = categoryAccessClause(access, "uc");
+  return {
+    sql: `NOT EXISTS (SELECT 1 FROM category_artifacts uca JOIN categories uc ON uc.id = uca.category_id
+      WHERE uca.artifact_id = ${outerId} AND ${readable.sql})`,
+    params: readable.params
+  };
+}
+
+// Like categoryArtifactPredicate, this narrows a listing but never grants
+// artifact access; callers still apply their visibility predicate.
+export function uncategorizedArtifactPredicate(db, access, prefix = "") {
+  if (!["", "a.", "artifacts."].includes(prefix)) throw new Error("Invalid artifact SQL prefix");
+  access = currentCategoryAccess(db, access);
+  return { ...uncategorizedArtifactClause(access, `${prefix || "artifacts."}id`), access };
+}
+
 // Full backup import must reject invalid trees inside its restore transaction.
 export function validateCategoryHierarchy(db) {
   const rows = db.prepare("SELECT id, scope, owner_user_id, team_id, parent_id FROM categories").all();

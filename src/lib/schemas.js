@@ -512,7 +512,32 @@ export const categorySchema = {
 export const schemas = {
   Explainer: explainerSchema,
   Category: categorySchema,
-  CategoryList: { type: "object", properties: { categories: { type: "array", items: categorySchema } }, required: ["categories"] },
+  CategoryList: { type: "object", properties: { categories: { type: "array", items: categorySchema }, preferences: { type: "object", description: "The session user's category preferences. Present on GET /api/categories.", properties: { categoryDragDefault: { type: "string", enum: ["move", "copy"] } }, required: ["categoryDragDefault"] } }, required: ["categories"] },
+  CategoryArtifactPage: {
+    type: "object",
+    properties: {
+      artifacts: { type: "array", items: { type: "object", properties: {
+        id: { type: "string" }, title: { type: "string" }, artifactType: { type: "string" }, format: { type: "string" },
+        updatedAt: { type: "string", format: "date-time" }, tags: { type: "array", items: { type: "string" } }, archived: { type: "boolean" },
+        categoryIds: { type: "array", items: { type: "string" }, description: "IDs of the caller's accessible categories that contain the artifact." }
+      }, required: ["id", "title", "categoryIds"] } },
+      offset: { type: "integer" }, limit: { type: "integer" }, total: { type: "integer" }, hasMore: { type: "boolean" }
+    },
+    required: ["artifacts", "offset", "limit", "total", "hasMore"]
+  },
+  CategoryMembershipResult: {
+    type: "object",
+    properties: {
+      dryRun: { type: "boolean" },
+      results: { type: "array", items: { type: "object", properties: {
+        categoryId: { type: "string" }, categoryName: { type: "string" }, scope: { type: "string", enum: ["personal", "team"] }, teamId: { type: ["string", "null"] },
+        artifactId: { type: "string" }, present: { type: "boolean" }, wasPresent: { type: "boolean" }, changed: { type: "boolean" }
+      }, required: ["categoryId", "artifactId", "present", "wasPresent", "changed"] } },
+      changedCount: { type: "integer" },
+      undo: { type: "array", description: "Changes that reverse this batch.", items: { type: "object", properties: { categoryId: { type: "string" }, artifactId: { type: "string" }, present: { type: "boolean" } }, required: ["categoryId", "artifactId", "present"] } }
+    },
+    required: ["dryRun", "results", "changedCount", "undo"]
+  },
   CategoryTeams: { type: "object", properties: { teams: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"] } } }, required: ["teams"] },
 
   Provenance: provenanceSchema,

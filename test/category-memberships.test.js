@@ -106,8 +106,8 @@ test("validation errors throw INVALID_INPUT", async t => {
   const bad = { code: "INVALID_INPUT", statusCode: 400 };
   await assert.rejects(setCategoryMemberships(store, "nope", { access: a }), bad);
   await assert.rejects(setCategoryMemberships(store, [], { access: a }), bad);
-  assert.equal(MAX_CATEGORY_MEMBERSHIP_CHANGES, 100);
-  await assert.rejects(setCategoryMemberships(store, Array.from({ length: 101 }, (_, i) => ({ categoryId: c.id, artifactId: `a${i}`, present: true })), { access: a }), bad);
+  assert.equal(MAX_CATEGORY_MEMBERSHIP_CHANGES, 200);
+  await assert.rejects(setCategoryMemberships(store, Array.from({ length: 201 }, (_, i) => ({ categoryId: c.id, artifactId: `a${i}`, present: true })), { access: a }), bad);
   await assert.rejects(setCategoryMemberships(store, [ok, { ...ok, present: false }], { access: a }), bad);
   await assert.rejects(setCategoryMemberships(store, [{ ...ok, present: "yes" }], { access: a }), bad);
   await assert.rejects(setCategoryMemberships(store, [null], { access: a }), bad);

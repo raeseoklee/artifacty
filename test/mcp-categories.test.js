@@ -45,7 +45,7 @@ test("MCP lists the category tools and the categorize prompt", async () => {
     for (const name of CATEGORY_TOOLS) assert.ok(names.includes(name), `expected ${name} in tools/list`);
     const apply = (await writer({ method: "tools/list" })).tools.find((tool) => tool.name === "artifacty_category_apply");
     assert.match(apply.description, /dryRun true first/);
-    assert.equal(apply.inputSchema.properties.changes.maxItems, 100);
+    assert.equal(apply.inputSchema.properties.changes.maxItems, 200);
 
     const prompts = (await writer({ method: "prompts/list" })).prompts;
     assert.ok(prompts.some((prompt) => prompt.name === "artifacty_categorize"));
@@ -226,7 +226,7 @@ test("category tools reject anonymous callers, read-only tokens for writes, and 
     }
     assert.equal((await call(reader, "artifacty_category_list")).isError, false);
 
-    const tooMany = Array.from({ length: 101 }, (_, index) => `a-${index}`);
+    const tooMany = Array.from({ length: 201 }, (_, index) => `a-${index}`);
     for (const [name, args] of [
       ["artifacty_category_create", {}],
       ["artifacty_category_create", { name: "Bad", scope: "galaxy" }],
