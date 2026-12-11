@@ -11,7 +11,7 @@ import { isUnknownSourceAgent, normalizeSourceAgent } from "./agents.js";
 import { normalizeProvenance } from "./provenance.js";
 import { parseCollection } from "./collections.js";
 import { parseExplainer, explainerSearchText } from "./explainers.js";
-import { initializeCategorySchema, categoryArtifactPredicate, validateCategoryHierarchy } from "./category-schema.js";
+import { initializeCategorySchema, categoryArtifactPredicate, uncategorizedArtifactClause, uncategorizedArtifactPredicate, validateCategoryHierarchy } from "./category-schema.js";
 import { assertNoSecrets, normalizeTokenScopes, securityConfig } from "./security.js";
 import { EVENT_TYPES, eventFromAudit, eventHistoryLimit, eventVisibleTo, matchesFilter, publish as publishEvent } from "./events.js";
 import { assertPublicWebhookUrl } from "./webhooks.js";
@@ -1252,6 +1252,10 @@ export async function listArtifactsPage(store = createStore(), filters = {}) {
   const ownerUserId = normalizeOptionalString(filters.ownerUserId) || undefined;
   const requestedMode = normalizeSearchMode(filters.mode);
   const categoryId = normalizeOptionalString(filters.categoryId);
+  const uncategorized = filters.uncategorized === true;
+  if (uncategorized && categoryId) {
+    throw Object.assign(new Error("Use either categoryId or uncategorized, not both"), { code: "INVALID_INPUT", statusCode: 400 });
+  }
   // Filter validation above runs before the handle is opened so a rejected
   // filter never leaks an open connection.
   const db = openDatabase(store);
@@ -1259,6 +1263,7 @@ export async function listArtifactsPage(store = createStore(), filters = {}) {
 
   const baseFilters = {
     categoryId,
+    uncategorized,
     tag,
     sourceAgent,
     relatedTo,
@@ -1280,6 +1285,9 @@ export async function listArtifactsPage(store = createStore(), filters = {}) {
   try {
     if (categoryId) {
       baseFilters.access = categoryArtifactPredicate(db, categoryId, access).access;
+      baseFilters.bypassVisibility = isSingleUserMode(db);
+    } else if (uncategorized) {
+      baseFilters.access = uncategorizedArtifactPredicate(db, access).access;
       baseFilters.bypassVisibility = isSingleUserMode(db);
     }
     const keywordPage = (overrides = {}) =>
@@ -1935,6 +1943,12 @@ function artifactWhereClauses(filters, alias = "") {
     const outerId = alias ? `${alias}.id` : "artifacts.id";
     clauses.push(`EXISTS (SELECT 1 FROM category_artifacts ca WHERE ca.category_id = ? AND ca.artifact_id = ${outerId})`);
     params.push(filters.categoryId);
+  }
+  if (filters.uncategorized) {
+    // listArtifactsPage resolved filters.access through currentCategoryAccess.
+    const clause = uncategorizedArtifactClause(filters.access, alias ? `${alias}.id` : "artifacts.id");
+    clauses.push(clause.sql);
+    params.push(...clause.params);
   }
   if (!filters.includeArchived) {
     clauses.push(`${prefix}archived_at IS NULL`);

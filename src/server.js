@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { createCategory, updateCategory, deleteCategory, listCategories, listCategoryTeams, setCategoryArtifact } from "./lib/categories.js";
+import { createCategory, updateCategory, deleteCategory, listArtifactCategoryIds, listCategories, listCategoryTeams, setCategoryArtifact, setCategoryMemberships } from "./lib/categories.js";
+import { getUserPreferences, setUserPreferences } from "./lib/user-preferences.js";
 import { parseCollection, resolveCollection, collectionContentForReader } from "./lib/collections.js";
 import { importMermaidFlowchart } from "./lib/flowchart-import.js";
 import { createExplainerDraft } from "./lib/explainers.js";
@@ -710,6 +711,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       user: currentUser,
       tokens,
       privateArtifacts: privateArtifactsPage.artifacts,
+      preferences: await getUserPreferences(store, currentUser.id),
       locale,
       currentPath
     }), 200, headOnly);
@@ -745,6 +747,18 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       locale,
       currentPath: "/account"
     }));
+  }
+
+  if (method === "POST" && pathname === "/account/preferences") {
+    assertBrowserFormOrigin(request);
+    if (!currentUser) {
+      return sendRedirect(response, "/login");
+    }
+    await enforceRateLimit({ store, host, request, bucket: "write" });
+    const body = await readFormBody(request);
+    request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
+    await setUserPreferences(store, currentUser.id, { categoryDragDefault: body.categoryDragDefault }, { audit: auditContext(request, "web") });
+    return sendRedirect(response, localizedHref("/account", localeFromBodyOrUrl(body, url)));
   }
 
   const tokenRevokeMatch = /^\/account\/tokens\/([^/]+)\/revoke$/.exec(pathname);
@@ -1409,7 +1423,8 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   if (pathname.startsWith("/api/")) {
     // The category UI uses session-authenticated JSON requests. An explicitly
     // supplied token still takes precedence and retains its own scope limits.
-    const categoryApi = pathname === "/api/category-teams" || pathname === "/api/categories" || pathname.startsWith("/api/categories/");
+    const categoryApi = pathname === "/api/category-teams" || pathname === "/api/categories" || pathname.startsWith("/api/categories/") ||
+      pathname === "/api/category-artifacts" || pathname === "/api/category-memberships";
     request.artifactyAuth = categoryApi && currentUser && !requestToken({ request, url, body: {} })
       ? await requireBrowserWriteAuth({ store, request, url, body: {}, config: security, currentUser })
       : await requireRequestAuth({ store, request, url, config: security });
@@ -1432,7 +1447,70 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   }
   if (pathname === "/api/categories" && method === "GET") {
     await requireApiScope(store, request, "read");
-    return sendJson(response, { categories: await listCategories(store, { access: accessContext(request, null), artifactId: url.searchParams.get("artifactId") || undefined }) }, 200, headOnly);
+    const access = accessContext(request, null);
+    const categories = await listCategories(store, { access, artifactId: url.searchParams.get("artifactId") || undefined });
+    return sendJson(response, { categories, preferences: await getUserPreferences(store, access.userId) }, 200, headOnly);
+  }
+  if (method === "GET" && pathname === "/api/category-artifacts") {
+    await requireApiScope(store, request, "read");
+    const access = accessContext(request, null);
+    const params = url.searchParams;
+    const flag = (name) => ["true", "1"].includes(params.get(name) || "");
+    const integer = (name, min, max, fallback) => {
+      if (!params.has(name)) return fallback;
+      const value = Number(params.get(name));
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw Object.assign(new Error(`${name} must be an integer from ${min} to ${max}`), { statusCode: 400, code: "INVALID_INPUT" });
+      }
+      return value;
+    };
+    const offset = integer("offset", 0, 1_000_000, 0);
+    const limit = integer("limit", 1, 100, 50);
+    const query = params.get("query") || undefined;
+    const page = await listArtifactsPage(store, {
+      query,
+      mode: query ? "keyword" : undefined,
+      categoryId: params.get("categoryId") || undefined,
+      uncategorized: flag("uncategorized"),
+      includeArchived: flag("includeArchived"),
+      offset,
+      limit,
+      access
+    });
+    const memberships = await listArtifactCategoryIds(store, page.artifacts.map((artifact) => artifact.id), { access });
+    return sendJson(response, {
+      artifacts: page.artifacts.map((artifact) => ({
+        id: artifact.id,
+        title: artifact.title,
+        artifactType: artifact.artifactType,
+        format: artifact.format,
+        updatedAt: artifact.updatedAt,
+        tags: artifact.tags || [],
+        archived: Boolean(artifact.archivedAt),
+        categoryIds: memberships.get(artifact.id) || []
+      })),
+      offset,
+      limit,
+      total: page.total,
+      hasMore: offset + page.artifacts.length < page.total
+    }, 200, headOnly);
+  }
+  if (method === "POST" && pathname === "/api/category-memberships") {
+    assertBrowserFormOrigin(request);
+    await requireApiScope(store, request, "write");
+    await enforceRateLimit({ store, host, request, bucket: "write" });
+    const body = await readJsonBody(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw Object.assign(new Error("Request body must be a JSON object"), { statusCode: 400, code: "INVALID_INPUT" });
+    }
+    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") {
+      throw Object.assign(new Error("dryRun must be true or false"), { statusCode: 400, code: "INVALID_INPUT" });
+    }
+    return sendJson(response, await setCategoryMemberships(store, body.changes, {
+      access: accessContext(request, null),
+      audit: auditContext(request, "http-api"),
+      dryRun: body.dryRun === true
+    }));
   }
   const categoryMatch = /^\/api\/categories\/([^/]+)$/.exec(pathname);
   const categoryArtifactMatch = /^\/api\/categories\/([^/]+)\/artifacts\/([^/]+)$/.exec(pathname);

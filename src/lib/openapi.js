@@ -17,6 +17,15 @@ export const routeTable = [
   { method: "PATCH", path: "/api/categories/{id}", auth: "write", summary: "Rename a category", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responseSchema: "Category" },
   { method: "DELETE", path: "/api/categories/{id}", auth: "write", summary: "Delete a category without deleting its artifacts", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }] },
   ...["PUT", "DELETE"].map((method) => ({ method, path: "/api/categories/{id}/artifacts/{artifactId}", auth: "write", summary: method === "PUT" ? "Add an artifact to a category" : "Remove an artifact from a category", description: "Requires category access and permission to read the artifact. Does not grant artifact access to other category members.", parameters: ["id", "artifactId"].map((name) => ({ name, in: "path", required: true, schema: { type: "string" } })) })),
+  { method: "GET", path: "/api/category-artifacts", auth: "read", summary: "List artifacts with their category memberships", description: "Requires an active personal account. Returns readable artifacts with the IDs of the caller's accessible categories that contain each one. categoryId and uncategorized cannot be combined.", parameters: [
+    { name: "query", in: "query", schema: { type: "string" }, description: "Keyword search." },
+    { name: "categoryId", in: "query", schema: { type: "string" }, description: "Only artifacts in this accessible category." },
+    { name: "uncategorized", in: "query", schema: { type: "string", enum: ["true", "1"] }, description: "Only artifacts in none of the caller's accessible categories." },
+    { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+    { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 50 } },
+    { name: "includeArchived", in: "query", schema: { type: "string", enum: ["true", "1"] } }
+  ], responseSchema: "CategoryArtifactPage" },
+  { method: "POST", path: "/api/category-memberships", auth: "write", summary: "Change several category memberships at once", description: "Applies up to 200 add or remove changes in one all-or-nothing transaction. Requires category access and permission to read each artifact. Set dryRun to preview the result without changing anything.", responseSchema: "CategoryMembershipResult" },
   { method: "GET", path: "/api/category-teams", auth: "read", summary: "List teams available for shared categories", description: "Returns the account's teams, or all teams for an administrator. Requires an active personal account.", responseSchema: "CategoryTeams" },
 
   {
@@ -405,6 +414,7 @@ export const routeTable = [
 const requestExamples = {
   "POST /api/categories": { name: "Research", scope: "personal" },
   "PATCH /api/categories/{id}": { name: "Research notes" },
+  "POST /api/category-memberships": { changes: [{ categoryId: "category-old", artifactId: "artifact-example", present: false }, { categoryId: "category-new", artifactId: "artifact-example", present: true }], dryRun: false },
   "POST /api/artifacts": { title: "Release notes", content: "# Release notes\nFirst release.", format: "markdown", tags: ["release"], visibility: "private" },
   "POST /api/import": { agent: "generic", title: "Imported notes", content: "# Notes", format: "markdown" },
   "POST /api/artifacts/{id}": { content: "# Release notes\nUpdated release.", format: "markdown", expectedVersion: 1 },

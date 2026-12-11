@@ -255,7 +255,7 @@ export async function listCategoryArtifactIds(store = createStore(), id, { acces
   } finally { db.close(); }
 }
 
-export const MAX_CATEGORY_MEMBERSHIP_CHANGES = 100;
+export const MAX_CATEGORY_MEMBERSHIP_CHANGES = 200;
 
 function invalidMembership(message) {
   return Object.assign(new Error(message), { statusCode: 400, code: "INVALID_INPUT" });
@@ -331,5 +331,27 @@ export async function setCategoryMemberships(store = createStore(), changes, { a
       }
       return { dryRun: Boolean(dryRun), results, changedCount: undo.length, undo };
     });
+  } finally { db.close(); }
+}
+
+// Membership lookup for a page of artifacts. Only categories the caller can
+// use are reported, so another user's personal categories never leak.
+export async function listArtifactCategoryIds(store = createStore(), artifactIds = [], { access } = {}) {
+  if (!Array.isArray(artifactIds) || artifactIds.some((id) => typeof id !== "string")) {
+    throw invalidMembership("artifactIds must be an array of strings");
+  }
+  const ids = [...new Set(artifactIds)];
+  const result = new Map(ids.map((id) => [id, []]));
+  const db = openDatabase(store);
+  try {
+    access = currentAccess(db, access);
+    if (!ids.length) return result;
+    const clause = categoryAccessClause(access);
+    const rows = db.prepare(`SELECT ca.artifact_id, ca.category_id FROM category_artifacts ca
+      JOIN categories c ON c.id = ca.category_id
+      WHERE ca.artifact_id IN (${ids.map(() => "?").join(", ")}) AND ${clause.sql}
+      ORDER BY ca.artifact_id, c.name COLLATE NOCASE, c.id`).all(...ids, ...clause.params);
+    for (const row of rows) result.get(row.artifact_id).push(row.category_id);
+    return result;
   } finally { db.close(); }
 }
