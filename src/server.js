@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createCategory, updateCategory, deleteCategory, listArtifactCategoryIds, listCategories, listCategoryTeams, setCategoryArtifact, setCategoryMemberships } from "./lib/categories.js";
+import { isMainModule } from "./lib/entrypoint.js";
 import { getUserPreferences, setUserPreferences } from "./lib/user-preferences.js";
 import { parseCollection, resolveCollection, collectionContentForReader } from "./lib/collections.js";
 import { importMermaidFlowchart } from "./lib/flowchart-import.js";
@@ -3503,11 +3504,8 @@ function clearSessionCookie(secure = false) {
   return `artifacty_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
-function isMain(metaUrl) {
-  return process.argv[1] && metaUrl === new URL(`file://${process.argv[1]}`).href;
-}
 
-if (isMain(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   runServerMain(parseServerArgs(process.argv.slice(2))).catch((error) => {
     process.stderr.write(`${error.stack || error.message}\n`);
     process.exitCode = 1;

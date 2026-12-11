@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { resolveRemote } from "./lib/remotes.js";
+import { isMainModule } from "./lib/entrypoint.js";
 import { explainerSchema } from "./lib/schemas.js";
 import { createSourceExplainer } from "./lib/explainer-service.js";
 import { readFile } from "node:fs/promises";
@@ -2280,11 +2281,8 @@ function normalizeTimeoutMs(value) {
   return Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_MCP_HTTP_TIMEOUT_MS;
 }
 
-function isMain(metaUrl) {
-  return process.argv[1] && metaUrl === new URL(`file://${process.argv[1]}`).href;
-}
 
-if (isMain(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   runStdioServer().catch((error) => {
     process.stderr.write(`${error.stack || error.message}\n`);
     process.exitCode = 1;
