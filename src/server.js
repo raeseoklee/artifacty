@@ -469,6 +469,9 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   if (method === "GET" && pathname === "/assets/categories.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "categories.js"), headOnly, request);
   }
+  if (method === "GET" && pathname === "/assets/team-members.js") {
+    return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "team-members.js"), headOnly, request);
+  }
   if (method === "GET" && pathname === "/assets/category-organizer.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "category-organizer.js"), headOnly, request);
   }

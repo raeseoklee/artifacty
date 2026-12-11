@@ -175,6 +175,25 @@ Open **Import** in the sidebar. Choose an agent format or automatic detection, p
 
 Open **Access**, select public or private mode, and use **Preview mode change** to inspect anonymous access. The preview does not save settings or simulate a particular user or team. Enter one address or CIDR per line for IP restrictions, including your current connection IP. After **Save network access**, confirm before the displayed deadline or the previous policy returns. Check both the saved policy and the intended recipient’s access.
 
+### Teams and members
+
+![Team card with staged member changes — English UI](assets/screenshots/team-members.png)
+
+The example team has one staged addition (green, **Adding**), one staged removal (red and struck through, **Removing**), and three people selected under **Add members**. The membership does not change until the administrator selects **Save changes**.
+
+Only administrators can manage teams. Open **Access**, enter a **Team name**, and select **Create team**. Each team appears as a card with its name and member count. When there are one or two teams, the cards start open; when there are more, they start collapsed. The browser remembers which cards you opened.
+
+To change the members of a team:
+
+1. Open the team card. **Members** lists the current members in name order and marks your own account with **(you)**. When the team has more than 10 members, use **Filter members** to narrow the list.
+2. To add a person, type a name or email address in **Search by name or email** under **Add members**. Korean initial consonants also match; for example, `ㄱㅁㅅ` finds 김민수. Press Enter to add the first match, or select **Add** on a row. In the list, the arrow keys move between people and Enter adds the focused person.
+3. To remove a member, select the remove button (×) on the member’s row. To keep the member, select **Undo**.
+4. To change several people at once, select their checkboxes. **Select all shown** selects every row that the current search or filter shows. Space toggles the focused row, and Shift-click selects a range. Then select **Add selected (N)** or **Remove selected (N)**. These buttons stay disabled until at least one shown person is selected. **Select all shown** can also select your own account, so check the summary before you save.
+5. Check the summary bar, for example **+2 added · 1 removed**. Added names appear in green and removed names in red. Select a name in the summary to undo that change, or select **Discard** to undo all changes in the card.
+6. Select **Save changes**. The page reloads, confirms the save, and shows the updated member count.
+
+The browser keeps changes only until you save. If you leave the page with unsaved changes, the browser asks you to confirm. **Save changes** submits the complete member list of that team only; unsaved changes in other team cards are not saved. Inactive accounts do not appear in the lists. If a team still contains an inactive account, the card shows a note, and saving the members removes that account from the team. Without JavaScript, the card shows a checkbox for each active user and a **Save members** button instead.
+
 ### Users and roles
 
 ![Users and roles — English UI](assets/screenshots/users.png)
