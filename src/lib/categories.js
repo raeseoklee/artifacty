@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createStore, insertAuditRow, openDatabase, transaction, visibilityClause } from "./storage.js";
 import { categoryAccessClause, currentCategoryAccess as currentAccess, MAX_CATEGORY_DEPTH } from "./category-schema.js";
+import { categoryPathLabel } from "./category-ui.js";
 export { categoryArtifactPredicate, MAX_CATEGORY_DEPTH } from "./category-schema.js";
 
 export const MAX_CATEGORIES_PER_SCOPE = 200;
@@ -139,6 +140,22 @@ export async function listCategories(store = createStore(), { access, artifactId
       }
       return result;
     });
+  } finally { db.close(); }
+}
+
+// Every category the caller can use, with its readable path, without the
+// per-category artifact counts listCategories computes. Rejects anonymous
+// callers like the other category functions.
+export async function listCategoryPaths(store = createStore(), { access } = {}) {
+  const db = openDatabase(store);
+  try {
+    access = currentAccess(db, access);
+    const clause = categoryAccessClause(access);
+    const rows = db.prepare(`SELECT c.id, c.name, c.scope, c.parent_id, c.team_id, t.name AS team_name
+      FROM categories c LEFT JOIN teams t ON t.id = c.team_id
+      WHERE ${clause.sql} ORDER BY c.scope, c.name COLLATE NOCASE, c.id`).all(...clause.params)
+      .map((row) => ({ id: row.id, name: row.name, scope: row.scope, parentId: row.parent_id || null, teamId: row.team_id || null, teamName: row.team_name || null }));
+    return rows.map((category) => ({ ...category, path: categoryPathLabel(category, rows) }));
   } finally { db.close(); }
 }
 
