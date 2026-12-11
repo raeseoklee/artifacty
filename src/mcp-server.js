@@ -46,6 +46,9 @@ import { effectiveScopes, requireScope } from "./lib/security.js";
 import { createCategory, listCategories, listCategoryTeams, MAX_CATEGORY_MEMBERSHIP_CHANGES, setCategoryMemberships } from "./lib/categories.js";
 import { categoryPathLabel } from "./lib/category-ui.js";
 import { CATEGORY_SUGGEST_NEXT_STEPS as SUGGEST_REVIEW_STEPS, MAX_SUGGEST_ARTIFACTS, suggestCategories } from "./lib/category-suggest.js";
+import {
+  AUTO_CATEGORIZE_MIN_LEAD, AUTO_CATEGORIZE_MIN_SCORE, assertPlacementCategories, MAX_CREATE_CATEGORY_IDS, normalizeCreatePlacement, placeCreatedArtifact
+} from "./lib/category-placement.js";
 import { resolvePublicBaseUrl } from "./lib/server-state.js";
 
 // Protocol revisions this server implements, oldest first. 2025-11-25 adds
@@ -133,6 +136,76 @@ const categoryMembershipAnnotations = {
 };
 
 const CATEGORY_SUGGEST_NEXT_STEPS = `${SUGGEST_REVIEW_STEPS} Never apply suggestions on your own. Team categories are shared with other team members, so adding an artifact to one makes that grouping visible to them. To apply the chosen suggestions, call artifacty_category_apply with dryRun true, show the plan, and call it again with dryRun false only after the person approves.`;
+
+// Optional category placement arguments and result fields of
+// artifacty_create and its alias artifacty_publish.
+const createPlacementInputProperties = {
+  categoryIds: {
+    type: "array",
+    items: { type: "string" },
+    maxItems: MAX_CREATE_CATEGORY_IDS,
+    description: `Up to ${MAX_CREATE_CATEGORY_IDS} personal or team category IDs the person chose. Every ID is checked before the artifact is created; an unknown or inaccessible ID fails the call and creates nothing. Team categories are visible to the whole team.`
+  },
+  autoCategorize: {
+    type: "boolean",
+    description: `Set true only when the person asked for automatic placement. The server then adds the artifact to the best suggested category when it is a clear match (score at least ${AUTO_CATEGORIZE_MIN_SCORE}, leading the next candidate by at least ${AUTO_CATEGORIZE_MIN_LEAD}). Ignored when categoryIds is given. Defaults to false.`
+  }
+};
+
+const categoryPlacementEntrySchema = {
+  type: "object",
+  properties: {
+    categoryId: { type: "string" },
+    path: { type: ["string", "null"] },
+    scope: { type: ["string", "null"], enum: ["personal", "team", null] },
+    teamName: { type: ["string", "null"] },
+    score: { type: ["number", "null"], description: "Suggestion score for automatic placement; null for categories given in categoryIds." }
+  },
+  required: ["categoryId"]
+};
+
+const createPlacementOutputProperties = {
+  categories: {
+    type: "object",
+    description: "Present when categoryIds or autoCategorize was given. Reports where the artifact was placed. A failed placement leaves the artifact created and sets error.",
+    properties: {
+      applied: { type: "array", items: categoryPlacementEntrySchema },
+      auto: { type: "boolean", description: "true when the server chose the category through autoCategorize." },
+      reason: { type: "string" },
+      error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" } } }
+    },
+    required: ["applied", "auto", "reason"]
+  },
+  categorySuggestions: {
+    type: "array",
+    description: "Up to 3 suggested categories for the new artifact, when nothing was placed and the signed-in account has categories. Same candidate shape as artifacty_category_suggest.",
+    items: {
+      type: "object",
+      properties: {
+        categoryId: { type: "string" },
+        name: { type: "string" },
+        path: { type: "string" },
+        scope: { type: "string", enum: ["personal", "team"] },
+        teamId: { type: ["string", "null"] },
+        teamName: { type: ["string", "null"] },
+        score: { type: "number" },
+        signals: {},
+        memberCount: { type: "integer" },
+        examples: { type: "array" }
+      },
+      required: ["categoryId", "name", "score"]
+    }
+  },
+  categoryNextSteps: { type: "string", description: "What to do with categorySuggestions: ask the person, then call artifacty_category_set_membership." }
+};
+
+function createOutputSchema() {
+  const base = inlineSchema("ArtifactWithContent");
+  return {
+    ...base,
+    allOf: [...(base.allOf || []), { type: "object", properties: createPlacementOutputProperties }]
+  };
+}
 
 const categoryWithPathSchema = {
   ...categorySchema,
@@ -238,12 +311,22 @@ const categoryTools = [
   {
     name: "artifacty_category_suggest",
     title: "Suggest Categories",
-    description: `Suggest existing categories for artifacts, ranked by semantic similarity when embeddings are configured and by title and tag overlap otherwise. Pass exactly one of artifactIds (up to ${MAX_SUGGEST_ARTIFACTS}) or uncategorized: true, and optionally categoryIds to limit the candidates. Read-only: it never changes a category. Show the suggestions to the person and ask which to apply; never apply them on your own.`,
+    description: `Suggest existing categories for artifacts, ranked by semantic similarity when embeddings are configured and by title and tag overlap otherwise. Pass exactly one of artifactIds (up to ${MAX_SUGGEST_ARTIFACTS}), uncategorized: true, or draft ({ title, content, tags } of an artifact you have not created yet), and optionally categoryIds to limit the candidates. A draft suggestion has artifactId null. Read-only: it never changes a category. Show the suggestions to the person and ask which to apply; never apply them on your own.`,
     inputSchema: {
       type: "object",
       properties: {
         artifactIds: { type: "array", items: { type: "string" }, maxItems: MAX_SUGGEST_ARTIFACTS, description: "Artifacts to suggest categories for." },
         uncategorized: { type: "boolean", description: "Suggest for readable artifacts that are in none of your categories." },
+        draft: {
+          type: "object",
+          description: "Suggest for an artifact before it exists. Only the first 2000 characters of content are used.",
+          properties: {
+            title: { type: "string", maxLength: 500 },
+            content: { type: "string" },
+            tags: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 50 }
+          },
+          required: ["title"]
+        },
         categoryIds: { type: "array", items: { type: "string" }, description: "Only consider these categories as candidates." },
         limit: { type: "integer", minimum: 1, maximum: 10, description: "Maximum candidates per artifact. Defaults to 3." },
         minScore: { type: "number", minimum: 0, maximum: 1, description: "Candidates scoring below this value are not good matches. Defaults to 0.25. When no candidate reaches it, the closest weak matches are listed and noGoodMatch is true." }
@@ -259,7 +342,7 @@ const categoryTools = [
           items: {
             type: "object",
             properties: {
-              artifactId: { type: "string" },
+              artifactId: { type: ["string", "null"], description: "null for a draft." },
               title: { type: "string" },
               currentCategoryIds: { type: "array", items: { type: "string" } },
               semanticBaseline: { type: ["number", "null"], description: "Median similarity between this artifact and the other artifacts in the store. Semantic signals are measured above it. null when the artifact has no stored embedding." },
@@ -284,7 +367,7 @@ const categoryTools = [
               },
               noGoodMatch: { type: "boolean" }
             },
-            required: ["artifactId", "candidates"]
+            required: ["candidates"]
           }
         },
         truncated: { type: "boolean" },
@@ -381,7 +464,7 @@ const tools = [
   {
     name: "artifacty_create",
     title: "Create Artifact",
-    description: "Create a new Artifacty-native artifact from title, content, format, tags, and metadata. Call artifacty_find_related first and ask the person whether to link a candidate as a reference, publish a new version of it with artifacty_update, or create a separate artifact. Pass chosen reference IDs as references. The result lists relatedCandidates when related artifacts exist and none were linked; ask the person about them.",
+    description: "Create a new Artifacty-native artifact from title, content, format, tags, and metadata. Call artifacty_find_related first and ask the person whether to link a candidate as a reference, publish a new version of it with artifacty_update, or create a separate artifact. Pass chosen reference IDs as references. The result lists relatedCandidates when related artifacts exist and none were linked; ask the person about them. To file the artifact, pass categoryIds the person chose (artifacty_category_suggest with draft gives candidates), or autoCategorize: true only when the person asked for automatic placement. Otherwise the result lists categorySuggestions for a signed-in account with categories; ask the person before adding the artifact to one.",
     inputSchema: {
       ...nativeArtifactInputSchema,
       properties: {
@@ -392,18 +475,22 @@ const tools = [
           maxItems: 20,
           description: "IDs of existing artifacts this artifact references, usually chosen from artifacty_find_related. Each becomes a \"references\" relation."
         },
-        skipRelatedCheck: { type: "boolean", description: "Set true when the person already decided not to link related artifacts, to omit relatedCandidates from the result." }
+        skipRelatedCheck: { type: "boolean", description: "Set true when the person already decided not to link related artifacts, to omit relatedCandidates from the result." },
+        ...createPlacementInputProperties
       }
     },
-    outputSchema: inlineSchema("ArtifactWithContent"),
+    outputSchema: createOutputSchema(),
     annotations: mutatingArtifactAnnotations
   },
   {
     name: "artifacty_publish",
     title: "Publish Artifact",
-    description: "Backwards-compatible alias for artifacty_create.",
-    inputSchema: nativeArtifactInputSchema,
-    outputSchema: inlineSchema("ArtifactWithContent"),
+    description: "Backwards-compatible alias for artifacty_create. It accepts categoryIds and autoCategorize and reports category placement the same way, but does not list relatedCandidates.",
+    inputSchema: {
+      ...nativeArtifactInputSchema,
+      properties: { ...nativeArtifactInputSchema.properties, ...createPlacementInputProperties }
+    },
+    outputSchema: createOutputSchema(),
     annotations: mutatingArtifactAnnotations
   },
   {
@@ -1060,7 +1147,7 @@ export async function handleMcpRequest(context, message) {
         title: "Artifacty",
         version: "0.4.0"
       },
-      instructions: "Use Artifacty to create, import, list, read, update, and resource-read artifacts that other agents can reuse. Before creating an artifact, call artifacty_find_related. When it returns candidates, ask the person whether to link them as references, publish the content as a new version of one with artifacty_update, or create a separate artifact; never decide for them. To organize artifacts into categories, call artifacty_category_suggest, show the suggestions to the person, and change categories with artifacty_category_apply only after they approve its dry-run plan."
+      instructions: "Use Artifacty to create, import, list, read, update, and resource-read artifacts that other agents can reuse. Before creating an artifact, call artifacty_find_related. When it returns candidates, ask the person whether to link them as references, publish the content as a new version of one with artifacty_update, or create a separate artifact; never decide for them. To organize artifacts into categories, call artifacty_category_suggest, show the suggestions to the person, and change categories with artifacty_category_apply only after they approve its dry-run plan. When creating an artifact, show the person category suggestions (artifacty_category_suggest with draft, or categorySuggestions in the create result) and pass their choice as categoryIds; use autoCategorize only when the person asked for automatic placement."
     };
   }
 
@@ -1197,6 +1284,10 @@ async function callTool(context, name, args) {
   if (name === "artifacty_create" || name === "artifacty_publish") {
     const references = Array.isArray(args.references) ? [...new Set(args.references.filter((id) => typeof id === "string" && id.trim()))].slice(0, 20) : [];
     const relations = [...(Array.isArray(args.relations) ? args.relations : []), ...references.map((toId) => ({ toId, relation: "references" }))];
+    const placement = normalizeCreatePlacement(args);
+    // Requested categories are checked before anything is created, so a
+    // typo or an inaccessible category fails the call and creates nothing.
+    if (placement.categoryIds) await assertPlacementCategories(context.store, placement, { access: await mcpAccessContext(context) });
     const artifact = await withUrls(context, await createNativeArtifact(context, { ...args, relations }));
     // artifacty_publish is the legacy alias and keeps its original result.
     if (name === "artifacty_create" && !args.skipRelatedCheck && !relations.length) {
@@ -1207,6 +1298,11 @@ async function callTool(context, name, args) {
         artifact.relatedNextSteps = "This artifact was created. Ask the person whether to link candidates as references (artifacty_link, relation \"references\") or whether it should have been a new version of one; if so, publish this content with artifacty_update on that artifact and archive this one with artifacty_archive.";
       }
     }
+    Object.assign(artifact, await placeCreatedArtifact(context.store, artifact, args.content, placement, {
+      access: await mcpAccessContext(context),
+      audit: mcpAuditContext(context),
+      embeddingProvider: mcpEmbeddingProvider()
+    }));
     return toolResult(artifact);
   }
 
@@ -1519,16 +1615,9 @@ async function callCategoryTool(context, name, args) {
   }
 
   if (name === "artifacty_category_suggest") {
-    let embeddingProvider = null;
-    try {
-      // Returns null when ARTIFACTY_EMBEDDINGS_PROVIDER=disabled; a broken
-      // configuration falls back to lexical matching instead of failing.
-      embeddingProvider = createEmbeddingProvider(process.env);
-    } catch {
-      embeddingProvider = null;
-    }
+    const embeddingProvider = mcpEmbeddingProvider();
     const input = {};
-    for (const key of ["artifactIds", "uncategorized", "categoryIds", "limit", "minScore"]) {
+    for (const key of ["artifactIds", "uncategorized", "draft", "categoryIds", "limit", "minScore"]) {
       if (args[key] !== undefined) input[key] = args[key];
     }
     const result = await suggestCategories(context.store, input, {
@@ -1539,6 +1628,16 @@ async function callCategoryTool(context, name, args) {
   }
 
   return null;
+}
+
+// Returns null when ARTIFACTY_EMBEDDINGS_PROVIDER=disabled; a broken
+// configuration falls back to lexical matching instead of failing.
+function mcpEmbeddingProvider() {
+  try {
+    return createEmbeddingProvider(process.env);
+  } catch {
+    return null;
+  }
 }
 
 function invalidArgument(message) {
@@ -1733,7 +1832,9 @@ Recommended artifactType: design-option or bundle. Recommended tags: visual, qa.
 3. Ask the person which suggestions to apply. Do not choose for them. If they want a new category, create it with artifacty_category_create only after they confirm its name and scope.
 4. Call artifacty_category_apply with the chosen changes ([{ categoryId, artifactId, present: true }]) and dryRun: true. Nothing is saved. Show the returned plan, including which changes would do nothing because the artifact is already in the category.
 5. Only after the person approves the plan, call artifacty_category_apply again with the same changes and dryRun: false.
-6. Report what changed and keep the returned undo list. If the person wants to reverse the change, call artifacty_category_apply with changes set to that undo list and dryRun: false. To remove a single mistaken addition, use artifacty_category_set_membership with present: false.`;
+6. Report what changed and keep the returned undo list. If the person wants to reverse the change, call artifacty_category_apply with changes set to that undo list and dryRun: false. To remove a single mistaken addition, use artifacty_category_set_membership with present: false.
+
+To file an artifact you are about to create, call artifacty_category_suggest with draft ({ title, content, tags }), ask the person, and pass their choice to artifacty_create as categoryIds. Pass autoCategorize: true only when the person asked for automatic placement.`;
   }
   if (name === "artifacty_release_notes") {
     return `${common}
