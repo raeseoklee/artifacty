@@ -132,6 +132,23 @@ export async function addCategoryArtifacts(fetcher, categoryId, rawIds) {
   return { added, failed };
 }
 
+// Removal mirrors addition: only memberships the server actually deleted are
+// offered for undo, so undo never adds an artifact that was not in the category.
+export async function removeCategoryArtifacts(fetcher, categoryId, rawIds) {
+  const ids = categoryArtifactIds(rawIds);
+  const removed = [];
+  const failed = [];
+  for (const artifactId of ids) {
+    try {
+      const response = await fetcher(`/api/categories/${encodeURIComponent(categoryId)}/artifacts/${encodeURIComponent(artifactId)}`, { method: "DELETE", credentials: "same-origin" });
+      if (!response.ok) throw new Error("Category removal failed");
+      const result = await response.json();
+      if (result.changed === true) removed.push(artifactId);
+    } catch { failed.push(artifactId); }
+  }
+  return { removed, failed };
+}
+
 export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, storage) {
   const navigations = [...document.querySelectorAll("[data-category-navigation]")];
   const navigation = navigations[0];
@@ -206,7 +223,23 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
     try {
       const result = await addCategoryArtifacts(fetcher, category.id, ids);
       status.textContent = result.failed.length ? text("partialError") : result.added.length ? text("added", { count: result.added.length, name: category.name }) : text("alreadyIncluded", { name: category.name });
-      if (result.added.length) { undoMemberships = { categoryId: category.id, ids: result.added }; undo.hidden = false; }
+      if (result.added.length) { undoMemberships = { categoryId: category.id, ids: result.added, removed: false }; undo.hidden = false; }
+    } finally { busy = false; for (const node of navigations) node.removeAttribute("aria-busy"); }
+  }
+  const rowsFor = ids => rows.filter(row => ids.includes(row.dataset.categoryArtifactId));
+  async function remove(category, ids) {
+    if (busy || !ids.length || category.canWrite === false) return;
+    busy = true;
+    undo.hidden = true;
+    undoMemberships = null;
+    status.textContent = text("saving");
+    for (const node of navigations) node.setAttribute("aria-busy", "true");
+    try {
+      const result = await removeCategoryArtifacts(fetcher, category.id, ids);
+      status.textContent = result.failed.length ? text("partialRemoveError") : result.removed.length ? text("removed", { count: result.removed.length, name: category.name }) : text("notIncluded", { name: category.name });
+      // The list is filtered by this category, so removed rows leave the view.
+      for (const row of rowsFor(result.removed)) row.hidden = true;
+      if (result.removed.length) { undoMemberships = { categoryId: category.id, ids: result.removed, removed: true }; undo.hidden = false; }
     } finally { busy = false; for (const node of navigations) node.removeAttribute("aria-busy"); }
   }
   undo.addEventListener("click", async () => {
@@ -214,14 +247,18 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
     busy = true;
     undo.disabled = true;
     const remaining = [];
+    const { removed } = undoMemberships;
     for (const id of undoMemberships.ids) {
       try {
-        const response = await fetcher(`/api/categories/${encodeURIComponent(undoMemberships.categoryId)}/artifacts/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
+        const response = await fetcher(`/api/categories/${encodeURIComponent(undoMemberships.categoryId)}/artifacts/${encodeURIComponent(id)}`, removed
+          ? { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" } }
+          : { method: "DELETE", credentials: "same-origin" });
         if (!response.ok) remaining.push(id);
       } catch { remaining.push(id); }
     }
+    if (removed) for (const row of rowsFor(undoMemberships.ids.filter(id => !remaining.includes(id)))) row.hidden = false;
     undoMemberships.ids = remaining;
-    status.textContent = remaining.length ? text("error") : text("undone");
+    status.textContent = remaining.length ? text("error") : text(removed ? "removalUndone" : "undone");
     undo.hidden = remaining.length === 0;
     undo.disabled = false;
     busy = false;
@@ -315,6 +352,7 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
         for (const [teamId, group] of grouped) nestedCategories(categories.filter(category => category.scope === "team" && category.teamId === teamId), group);
         if (!categories.length) { const empty = document.createElement("p"); empty.textContent = text("empty"); tree.append(empty); }
       }
+      const current = categories.find(category => category.id === selected && category.canWrite !== false);
       for (const row of rows) {
         const choices = categories.filter(category => category.canWrite !== false);
         if (!choices.length) continue;
@@ -331,6 +369,21 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
           select.disabled = true;
           try { await add(category, selectedIds(row.dataset.categoryArtifactId)); } finally { select.value = ""; select.disabled = false; }
         });
+        // A list filtered by a writable category can take artifacts back out of it.
+        if (current) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "btn btn-outline-secondary category-quick-remove";
+          button.textContent = text("remove");
+          button.title = text("removeFrom", { name: current.name });
+          button.setAttribute("aria-label", button.title);
+          row.classList.add("has-category-remove");
+          row.append(button);
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try { await remove(current, selectedIds(row.dataset.categoryArtifactId)); } finally { button.disabled = false; }
+          });
+        }
       }
     } catch { status.textContent = text("loadError"); }
   }
