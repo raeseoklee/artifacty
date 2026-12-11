@@ -1,6 +1,14 @@
 let sidebarCollapsed = false;
 try { sidebarCollapsed = localStorage.getItem("artifacty_sidebar") === "collapsed"; } catch { /* Default expanded. */ }
 
+// Apply the saved width before first paint. The limits mirror sidebar-width.js,
+// which owns the resize handle; CSS also caps the width at 45% of the viewport.
+try {
+  const storedWidth = localStorage.getItem("artifacty.sidebar-width");
+  const width = /^\d{1,4}$/.test(storedWidth || "") ? Number(storedWidth) : 0;
+  if (width >= 200 && width <= 480) document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+} catch { /* Default width. */ }
+
 function applySidebar(collapsed) {
   sidebarCollapsed = collapsed;
   if (collapsed) document.documentElement.setAttribute("data-sidebar", "collapsed");

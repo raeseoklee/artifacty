@@ -90,7 +90,7 @@ In **Manage categories**, choose a **Parent category** when creating a category.
 
 The signed-in administrator’s fictional **Embeddings** category has **Research / Search** selected as its parent and retains one direct artifact membership. Use the **Parent category** selector to move a category; **Top level** removes its parent relationship.
 
-A parent must belong to the same personal owner or the same team. You cannot move a personal category into a team or between teams. A category cannot be its own parent or a descendant of itself. Trees support at most five levels, including the root; moving a whole branch must keep every child within that limit.
+A parent must belong to the same personal owner or the same team. You cannot move a personal category into a team or between teams. A category cannot be its own parent or a descendant of itself. Trees support at most five levels, including the root; moving a whole branch must keep every child within that limit. The sidebar, the category dropdowns, and the **Organize artifacts** tree indent each level consistently.
 
 The sidebar and category dropdowns show the hierarchy. A parent’s artifact count and filter include only its direct memberships, not those of its children. Add an artifact to both categories if you want both lists to contain it. Hierarchy does not grant artifact access or change category ownership.
 
@@ -133,6 +133,75 @@ Names contain 1–120 characters after trimming. With the nested-category change
 
 A saved view stores a set of search filters. A category stores explicit artifact memberships. Use a category for a hand-picked working set, and a saved view for results that should follow filter conditions.
 
+### Organize many artifacts at once
+
+The **Organize artifacts** page shows your artifacts and your category tree side by side. Use it to file many artifacts quickly, move them between categories, or clean up. Open it from **Organize artifacts** in the sidebar or from **Manage categories**. It requires JavaScript and a signed-in account.
+
+![Organize artifacts page with two artifacts selected and the status line with Undo after an earlier add](assets/screenshots/category-organizer.png)
+
+The signed-in administrator selected two fictional artifacts. The status line reports an earlier action that added three artifacts to **Operations / Incidents**, and **Undo** reverses it.
+
+The left pane lists artifacts. The right pane shows the category tree with the number of artifacts in each category.
+
+1. In the left pane, search by title, or turn **Uncategorized only** off to include artifacts that already have a category. This switch is on by default, so the list starts with artifacts that are in none of your categories.
+2. Select artifacts with their checkboxes. Shift-click a second checkbox to select the range between two rows. Use **Select all shown** to select every row currently loaded. You can select at most 100 artifacts at one time.
+3. The list loads 50 artifacts at a time. Select **Load more** to show the next 50.
+4. Drag a selected row onto a category in the right pane. The drag carries all selected rows when you start from a selected row; otherwise it carries only that row.
+5. Wait for the status line. Check that it names the category and the number of artifacts.
+
+The tree marks a category you cannot change as **Read-only**, and you cannot drop artifacts on it or move artifacts out of it. The page does not change artifact access, tags, or content.
+
+![Organize artifacts page with the Research category opened, two of its artifacts selected, and the Move and Remove from buttons shown](assets/screenshots/category-organizer-open.png)
+
+To work with the artifacts already in a category, select the category in the right pane. It opens to list its artifacts, and you can select them. The selection bar then shows **Move** and **Remove from** for that category.
+
+What a drag does depends on where it starts and where it ends:
+
+| Drag from | Drop on | Result |
+| --- | --- | --- |
+| The artifact list | A category | Adds the artifacts to that category. |
+| A category | Another category | Moves the artifacts by default, or copies them if your preference is **Copy them**. |
+| A category | The artifact list, or the **Remove from category** drop zone | Removes the artifacts from the source category. |
+
+Hold **Option (⌥)** on macOS, or **Ctrl** on Windows and Linux, **while you drop** to do the other operation: copy instead of move, or move instead of copy. A hint near the pointer shows what the drop will do before you release it, for example "Copy to Operations / Incidents · hold Ctrl to move". Dragging from the artifact list always adds; the modifier does not change it. To change the default, see [Choose the drag default](#choose-the-drag-default).
+
+To work without a mouse, use the action bar above the lists instead of dragging. It works with the keyboard:
+
+1. Select one or more artifacts.
+2. In **Destination category**, choose a category.
+3. Select **Add** to put the artifacts in the destination as well. For artifacts selected in an opened category, you can also select **Move** to take them out of that category, or **Remove from** that category (the button shows its name) to remove them without choosing a destination.
+4. Select **Clear selection** to start over.
+
+Every action shows a status line. If you select **Undo** in the status line, Artifacty reverses the latest action. Only the latest action can be undone, and the page keeps no history after you leave it. A move or a batch of changes is all-or-nothing: if one change cannot be saved, Artifacty saves none of the changes in that action.
+
+### Choose the drag default
+
+![Account page Preferences section with Move them selected](assets/screenshots/account-preferences.png)
+
+The **Preferences** section of the **Account** page lets you choose what happens when you drag artifacts from one category to another. Select **Move them** or **Copy them**, then select **Save preferences**. Artifacty saves the choice for your user on the server, so it is the same on every computer you sign in from. The default is **Move them**.
+
+The preference applies in two places: the **Organize artifacts** page, and the artifact list when it is filtered by a category and you drag rows onto another category in the sidebar. An unfiltered artifact list always adds. The Option or Ctrl modifier switches the operation for one drop only.
+
+### Drag from a filtered list
+
+When you select a category in the sidebar, the artifact list shows only its members. Drag rows from this list onto another category in the sidebar to move or copy them according to your preference and the modifier key. The sidebar reports the result and offers **Undo**. The **Remove from category** button on each row still removes artifacts from the filtered category. An unfiltered list only adds, as described in [Add artifacts from the list](#add-artifacts-from-the-list).
+
+### Resize the sidebar
+
+![Sidebar widened to show a nested category tree with a long category name](assets/screenshots/sidebar-resized.png)
+
+The sidebar was widened to 420 pixels so that the four-level **Product / Research / Customer interview synthesis and quotes / Onboarding** branch fits. The category names are fictional.
+
+On a window 1100 pixels wide or wider, you can change the sidebar width:
+
+- Drag the sidebar's right edge.
+- Or focus the resize handle (**Resize sidebar**), and press the Left or Right Arrow key to change the width in 16-pixel steps. Press Home for the smallest width or End for the largest.
+- Double-click the handle to reset the default width.
+
+The width stays between 200 and 480 pixels, and never exceeds 45 percent of the window width.
+
+The browser remembers the width for that browser only. When you collapse the sidebar, the handle is hidden. If a category name is still cut off, point to it to see its full path.
+
 ### Let an agent organize categories
 
 An MCP agent, such as Claude Code or Codex, can suggest categories for your artifacts and file them after you approve. The agent must connect as you, with a personal API token or a signed-in account; anonymous and shared-token connections cannot use categories. To add or remove memberships, the token also needs the `write` scope. The `artifacty_categorize` MCP prompt runs these steps for you.
@@ -150,7 +219,7 @@ Artifacty ranks only your own personal categories and the team categories you ca
 - **With embeddings.** When an embedding provider is configured (see [embeddings](embeddings.md)) and the artifact has a stored embedding, the score is mostly semantic similarity to the category's members, with a smaller weight for title and tag overlap. Similarity counts only as far as it rises above the artifact's typical similarity to the other artifacts in the store, so an unrelated category scores low even when the model rates all text as fairly similar. The result reports `method: "semantic"`.
 - **Without embeddings.** When embeddings are disabled (`ARTIFACTY_EMBEDDINGS_PROVIDER=disabled`) or an artifact has no stored embedding, the score uses only the overlap of title words and tags. The result reports `method: "lexical"`.
 
-Each candidate shows its `score` (0 to 1) and the `signals` behind it. Candidates below the minimum score (default 0.25) are weak; the agent should say so rather than recommend them. One suggestion call accepts up to 50 artifacts, and one apply call accepts up to 100 changes. See the [MCP reference](mcp-public-api.md#category-tools) for arguments and results.
+Each candidate shows its `score` (0 to 1) and the `signals` behind it. Candidates below the minimum score (default 0.25) are weak; the agent should say so rather than recommend them. One suggestion call accepts up to 50 artifacts, and one apply call accepts up to 200 changes. See the [MCP reference](mcp-public-api.md#category-tools) for arguments and results.
 
 ## Read author history
 
@@ -231,6 +300,13 @@ artifacty publish --title "Review notes" --content "# Review notes" --format mar
 This example intentionally omits a model because it does not know the running model ID. Add `--model` only when you know the actual value.
 
 Category HTTP endpoints are `GET`/`POST /api/categories`, `PATCH`/`DELETE /api/categories/{id}`, and `PUT`/`DELETE /api/categories/{id}/artifacts/{artifactId}`. `GET /api/category-teams` lists teams available for category creation. Create a personal category with `{ "name": "My references", "scope": "personal" }`; a team category also needs `"scope": "team"` and the selected `teamId`. The nested-category changes add optional `parentId` to category create and patch requests and responses; use `null` to move a category to the root. The artifact list accepts `categoryId`, including the `artifacty_list` MCP tool. API token scopes and current user permissions both apply.
+
+The **Organize artifacts** page uses two more endpoints. Both use the signed-in browser session or an API token, like the other category endpoints.
+
+- `GET /api/category-artifacts` lists artifacts for the organizer. Query parameters are `query`, `categoryId`, `uncategorized`, `offset`, `limit` (1 to 100), and `includeArchived`. The response is `{ artifacts, offset, limit, total, hasMore }`. Each artifact has `id`, `title`, `artifactType`, `format`, `updatedAt`, `tags`, `archived`, and `categoryIds`.
+- `POST /api/category-memberships` changes memberships. Send `{ "changes": [{ "categoryId": "...", "artifactId": "...", "present": true }], "dryRun": false }` with at most 200 changes. `present: true` adds a membership and `present: false` removes it. The request is all-or-nothing, and `dryRun` returns the plan without saving. The response is `{ dryRun, results, changedCount, undo }`. To reverse a change, send the `undo` list as `changes`.
+
+`GET /api/categories` also returns `preferences.categoryDragDefault`, the signed-in user's drag default (`move` or `copy`). The write scope applies to `POST /api/category-memberships`.
 
 ## Store migration
 

@@ -149,7 +149,139 @@ export async function removeCategoryArtifacts(fetcher, categoryId, rawIds) {
   return { removed, failed };
 }
 
-export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, storage) {
+// The server accepts at most this many membership changes per request.
+export const MEMBERSHIP_CHANGE_LIMIT = 200;
+
+export function isMacPlatform(platform) {
+  return /mac|iphone|ipad|ipod/i.test(String(platform || ""));
+}
+
+export function currentPlatform(navigatorLike = globalThis.navigator) {
+  return navigatorLike?.userAgentData?.platform || navigatorLike?.platform || "";
+}
+
+export function normalizeDragDefault(value) {
+  return value === "copy" ? "copy" : "move";
+}
+
+// The key that inverts the default drop operation: Option on Apple platforms,
+// Ctrl elsewhere. These match the keys each platform's file manager uses.
+export function dragModifierLabel(platform) {
+  return isMacPlatform(platform) ? "⌥" : "Ctrl";
+}
+
+// Decides whether a drop between two categories moves or copies.
+export function dropOperation({ defaultOperation, altKey = false, ctrlKey = false, platform = "" } = {}) {
+  const base = normalizeDragDefault(defaultOperation);
+  const inverted = isMacPlatform(platform) ? Boolean(altKey) : Boolean(ctrlKey);
+  if (!inverted) return base;
+  return base === "move" ? "copy" : "move";
+}
+
+// Builds the change list for one action. A move removes each artifact from the
+// source and adds it to the target, so the server applies both or neither.
+export function membershipChanges({ operation, sourceCategoryId, targetCategoryId, artifactIds }) {
+  const ids = categoryArtifactIds(artifactIds);
+  const add = id => ({ categoryId: targetCategoryId, artifactId: id, present: true });
+  const remove = id => ({ categoryId: sourceCategoryId, artifactId: id, present: false });
+  if (operation === "add" || operation === "copy") return targetCategoryId ? ids.map(add) : [];
+  if (operation === "remove") return sourceCategoryId ? ids.map(remove) : [];
+  if (operation === "move") {
+    if (!targetCategoryId || !sourceCategoryId || sourceCategoryId === targetCategoryId) return [];
+    return ids.flatMap(id => [remove(id), add(id)]);
+  }
+  throw new TypeError(`Unknown membership operation: ${operation}`);
+}
+
+// Splits changes into server-sized requests. The changes for one artifact stay
+// in the same request, so a failed request never leaves half of a move applied.
+export function membershipBatches(changes, limit = MEMBERSHIP_CHANGE_LIMIT) {
+  const groups = new Map();
+  for (const change of Array.isArray(changes) ? changes : []) {
+    if (!groups.has(change.artifactId)) groups.set(change.artifactId, []);
+    groups.get(change.artifactId).push(change);
+  }
+  const batches = [];
+  let current = [];
+  for (const group of groups.values()) {
+    if (current.length && current.length + group.length > limit) { batches.push(current); current = []; }
+    current.push(...group);
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
+// Sends the changes and collects results and undo changes. It stops at the
+// first failed request; earlier requests stay applied and remain undoable.
+// A selection holds at most 100 artifacts, so even a move (a removal and an
+// addition for each) fits one request and stays all-or-nothing. Batching only
+// matters for callers that pass more changes or a smaller limit.
+export async function applyMembershipChanges(fetcher, changes, limit = MEMBERSHIP_CHANGE_LIMIT) {
+  const results = [];
+  const undo = [];
+  let error = null;
+  for (const batch of membershipBatches(changes, limit)) {
+    try {
+      const response = await fetcher("/api/category-memberships", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ changes: batch })
+      });
+      let body = {};
+      try { body = await response.json(); } catch { /* An error page has no JSON body. */ }
+      if (!response.ok) throw new Error(body?.error || response.statusText || "Category change failed");
+      if (Array.isArray(body.results)) results.push(...body.results);
+      if (Array.isArray(body.undo)) undo.push(...body.undo);
+    } catch (caught) { error = caught; break; }
+  }
+  return { results, undo, error };
+}
+
+// Counts what actually changed so status messages never claim a no-op.
+export function summarizeMembershipResults(results, { sourceCategoryId, targetCategoryId } = {}) {
+  const added = new Set();
+  const removed = new Set();
+  const unchanged = new Set();
+  for (const result of Array.isArray(results) ? results : []) {
+    if (result.categoryId === targetCategoryId && result.present) (result.changed ? added : unchanged).add(result.artifactId);
+    else if (result.categoryId === sourceCategoryId && !result.present) (result.changed ? removed : unchanged).add(result.artifactId);
+  }
+  const moved = new Set([...added, ...removed]);
+  return { added: [...added], removed: [...removed], moved: [...moved], unchanged: [...unchanged].filter(id => !moved.has(id)) };
+}
+
+// Groups categories into personal and per-team trees. Malformed parent links
+// and cycles still render every category exactly once.
+export function categoryForest(categories) {
+  const items = Array.isArray(categories) ? categories : [];
+  const build = scoped => {
+    const ids = new Set(scoped.map(item => item.id));
+    const visited = new Set();
+    const node = category => {
+      visited.add(category.id);
+      const children = scoped.filter(item => item.parentId === category.id && !visited.has(item.id));
+      return { category, children: children.flatMap(child => visited.has(child.id) ? [] : [node(child)]) };
+    };
+    const roots = [];
+    for (const category of scoped) if ((!category.parentId || !ids.has(category.parentId)) && !visited.has(category.id)) roots.push(node(category));
+    for (const category of scoped) if (!visited.has(category.id)) roots.push(node(category));
+    return roots;
+  };
+  const teams = new Map();
+  for (const category of items.filter(item => item.scope === "team")) {
+    if (!teams.has(category.teamId)) teams.set(category.teamId, { teamId: category.teamId, teamName: category.teamName, items: [] });
+    teams.get(category.teamId).items.push(category);
+  }
+  return {
+    personal: build(items.filter(item => item.scope === "personal")),
+    teams: [...teams.values()].map(({ teamId, teamName, items: scoped }) => ({ teamId, teamName, nodes: build(scoped) }))
+  };
+}
+
+export const CATEGORY_TREE_SNAPSHOT_PREFIX = "artifacty.category-tree-html.";
+
+export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, storage, options = {}) {
   const navigations = [...document.querySelectorAll("[data-category-navigation]")];
   const navigation = navigations[0];
   if (!navigation || !fetcher) return;
@@ -170,17 +302,35 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
   const storageKey = `artifacty.category-tree.${navigation.dataset.categoryUser}`;
   let savedState = {};
   try { savedState = JSON.parse(storage?.getItem(storageKey) || "{}"); } catch { /* Preferences are optional. */ }
+  // The next page in this tab paints this snapshot before /api/categories
+  // answers (see category-tree-boot.js), so the sidebar does not collapse and
+  // regrow on every category click. sessionStorage ends with the browser
+  // session, so personal category names do not stay on a shared computer.
+  let session = options.sessionStorage;
+  if (session === undefined) { try { session = globalThis.sessionStorage; } catch { /* Blocked by policy. */ } }
+  const snapshotKey = `${CATEGORY_TREE_SNAPSHOT_PREFIX}${navigation.dataset.categoryUser}`;
+  const saveSnapshot = () => {
+    const html = trees[0]?.innerHTML;
+    if (typeof html !== "string") return;
+    try { session?.setItem(snapshotKey, html); } catch { /* Quota or policy; the tree still renders. */ }
+  };
+  let built = false;
   const remember = (details, key) => {
     if (typeof savedState[key] === "boolean") details.open = savedState[key];
     details.addEventListener("toggle", () => {
       savedState[key] = details.open;
       try { storage?.setItem(storageKey, JSON.stringify(savedState)); } catch { /* Private mode may disable storage. */ }
+      if (built) saveSnapshot();
     });
   };
   for (const node of navigations) remember(node, "root");
   let categories = [];
   let busy = false;
   let undoMemberships = null;
+  let dragDefault = "move";
+  const platform = options.platform ?? currentPlatform();
+  // Set while rows from this page are dragged; external drags only add.
+  let listDrag = false;
   const rows = [...document.querySelectorAll("[data-category-artifact-id]")];
   const selectedIds = dragged => {
     const checked = [...document.querySelectorAll("[data-category-selected-artifact]:checked")].map(input => input.dataset.categorySelectedArtifact);
@@ -242,10 +392,44 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
       if (result.removed.length) { undoMemberships = { categoryId: category.id, ids: result.removed, removed: true }; undo.hidden = false; }
     } finally { busy = false; for (const node of navigations) node.removeAttribute("aria-busy"); }
   }
+  // In a category-filtered list, a drop on another category moves or copies.
+  // Moved rows leave the filtered view; undo returns them.
+  async function transfer(operation, source, target, ids) {
+    const changes = membershipChanges({ operation, sourceCategoryId: source.id, targetCategoryId: target.id, artifactIds: ids });
+    if (busy || !changes.length || target.canWrite === false) return;
+    busy = true;
+    undo.hidden = true;
+    undoMemberships = null;
+    status.textContent = text("saving");
+    for (const node of navigations) node.setAttribute("aria-busy", "true");
+    try {
+      const outcome = await applyMembershipChanges(fetcher, changes);
+      const summary = summarizeMembershipResults(outcome.results, { sourceCategoryId: source.id, targetCategoryId: target.id });
+      for (const row of rowsFor(summary.removed)) row.hidden = true;
+      const count = operation === "move" ? summary.moved.length : summary.added.length;
+      const message = count ? text(operation === "move" ? "moved" : "copied", { count, name: target.name }) : text("alreadyIncluded", { name: target.name });
+      status.textContent = outcome.error ? `${text("error")}${outcome.results.length ? ` · ${message}` : ""}` : message;
+      if (outcome.undo.length) { undoMemberships = { changes: outcome.undo, sourceId: source.id }; undo.hidden = false; }
+    } finally { busy = false; for (const node of navigations) node.removeAttribute("aria-busy"); }
+  }
   undo.addEventListener("click", async () => {
     if (busy || !undoMemberships) return;
     busy = true;
     undo.disabled = true;
+    if (undoMemberships.changes) {
+      const { changes, sourceId } = undoMemberships;
+      try {
+        const outcome = await applyMembershipChanges(fetcher, changes);
+        const restored = outcome.results.filter(result => result.categoryId === sourceId && result.present).map(result => result.artifactId);
+        for (const row of rowsFor(restored)) row.hidden = false;
+        const done = new Set(outcome.results.map(result => `${result.categoryId}\u0000${result.artifactId}`));
+        const remaining = changes.filter(change => !done.has(`${change.categoryId}\u0000${change.artifactId}`));
+        undoMemberships = remaining.length ? { changes: remaining, sourceId } : null;
+        status.textContent = outcome.error ? text("error") : text("changeUndone");
+        undo.hidden = !undoMemberships;
+      } finally { undo.disabled = false; busy = false; }
+      return;
+    }
     const remaining = [];
     const { removed } = undoMemberships;
     for (const id of undoMemberships.ids) {
@@ -268,10 +452,21 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
     row.addEventListener("dragstart", event => {
       if (!event.dataTransfer || event.target.closest?.("input,textarea,select,button")) { event.preventDefault(); return; }
       event.dataTransfer.setData("application/x-artifacty-artifacts", JSON.stringify(selectedIds(row.dataset.categoryArtifactId)));
-      event.dataTransfer.effectAllowed = "copy";
+      const source = filterCategory();
+      event.dataTransfer.effectAllowed = source ? "copyMove" : "copy";
+      listDrag = true;
       row.classList.add("is-category-dragging");
     });
-    row.addEventListener("dragend", () => row.classList.remove("is-category-dragging"));
+    row.addEventListener("dragend", () => { listDrag = false; row.classList.remove("is-category-dragging"); });
+  }
+  // The category the list is filtered by, when the user may change it.
+  const filterCategory = () => categories.find(category => category.id === selected) || null;
+  // A move needs write access to the source; otherwise the drop copies.
+  function listDropOperation(event, target) {
+    const source = filterCategory();
+    if (!listDrag || !source || source.id === target.id) return null;
+    if (source.canWrite === false) return "copy";
+    return dropOperation({ defaultOperation: dragDefault, altKey: event.altKey, ctrlKey: event.ctrlKey, platform });
   }
   function branch(label, key, parent = tree) {
     const details = document.createElement("details");
@@ -291,47 +486,65 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
     link.href = `${url.pathname}${url.search}`;
     link.textContent = category.name;
     link.className = "category-tree-link";
+    link.title = categoryPathTitle(category);
     link.dataset.categoryDropId = category.id;
     if (selected === category.id) { link.setAttribute("aria-current", "page"); let ancestor = parent; while (ancestor && ancestor !== tree) { if (ancestor.tagName === "DETAILS") ancestor.open = true; ancestor = ancestor.parentElement; } }
     if (category.canWrite === false) link.setAttribute("data-category-readonly", "true");
     else {
-      link.title = text("dropHint");
+      link.title = `${link.title}\n${text("dropHint")}`;
+      let hinted = false;
       link.addEventListener("dragover", event => {
         if (busy || !event.dataTransfer?.types.includes("application/x-artifacty-artifacts")) return;
-        event.preventDefault(); event.dataTransfer.dropEffect = "copy"; link.classList.add("is-drop-target");
+        // Dropping rows back on the category that filters the list changes nothing.
+        if (listDrag && filterCategory()?.id === category.id) return;
+        event.preventDefault();
+        const operation = listDropOperation(event, category);
+        event.dataTransfer.dropEffect = operation === "move" ? "move" : "copy";
+        link.classList.add("is-drop-target");
+        if (operation) {
+          const inverse = filterCategory()?.canWrite !== false;
+          status.textContent = text(operation === "move" ? "moveHint" : inverse ? "copyHint" : "copyOnlyHint", { name: category.name, key: dragModifierLabel(platform) });
+          hinted = true;
+        }
       });
-      link.addEventListener("dragleave", () => link.classList.remove("is-drop-target"));
+      const clearHint = () => { link.classList.remove("is-drop-target"); if (hinted) { hinted = false; status.textContent = ""; } };
+      link.addEventListener("dragleave", clearHint);
       link.addEventListener("drop", event => {
-        link.classList.remove("is-drop-target");
+        const operation = listDropOperation(event, category);
+        clearHint();
         if (!event.dataTransfer?.types.includes("application/x-artifacty-artifacts")) return;
         event.preventDefault();
         let ids;
         try { ids = categoryArtifactIds(JSON.parse(event.dataTransfer.getData("application/x-artifacty-artifacts"))); } catch { return; }
-        add(category, ids);
+        if (operation) transfer(operation, filterCategory(), category, ids);
+        else add(category, ids);
       });
     }
     parent.append(link);
     return link;
   }
-  function nestedCategories(items, parent) {
-    const byId = new Map(items.map(item => [item.id, item]));
-    const visited = new Set();
-    function append(category, target) {
-      if (visited.has(category.id)) return;
-      visited.add(category.id);
-      const children = items.filter(item => item.parentId === category.id);
-      if (!children.length) { categoryLink(category, target); return; }
+  // The full path, so a narrow sidebar still shows the whole name on hover.
+  function categoryPathTitle(category) {
+    const names = [category.name];
+    const seen = new Set([category.id]);
+    for (let parent = categories.find(item => item.id === category.parentId); parent && !seen.has(parent.id); parent = categories.find(item => item.id === parent.parentId)) {
+      seen.add(parent.id);
+      names.unshift(parent.name);
+    }
+    return names.join(" / ");
+  }
+  // categoryForest keeps malformed API responses from hiding nodes.
+  function nestedCategories(nodes, parent) {
+    for (const { category, children } of nodes) {
+      if (!children.length) { categoryLink(category, parent); continue; }
       const details = document.createElement("details");
       details.className = "category-tree-node";
       const summary = document.createElement("summary");
-      details.append(summary); target.append(details);
+      details.append(summary); parent.append(details);
       remember(details, `category:${category.id}`);
       categoryLink(category, summary);
-      for (const child of children) append(child, details);
+      nestedCategories(children, details);
     }
-    for (const category of items) if (!category.parentId || !byId.has(category.parentId)) append(category, parent);
-    // Defensive rendering: a malformed API response must not hide all nodes.
-    for (const category of items) if (!visited.has(category.id)) append(category, parent);
   }
   async function load() {
     try {
@@ -339,19 +552,26 @@ export function enhanceCategoryNavigation(document, fetcher = globalThis.fetch, 
       if (!response.ok) throw new Error("Categories unavailable");
       const result = await response.json();
       categories = Array.isArray(result.categories) ? result.categories : [];
+      dragDefault = normalizeDragDefault(result.preferences?.categoryDragDefault);
       if (categories.some(category => category.id === selected)) for (const node of navigations) node.open = true;
       for (const currentTree of trees) {
-        tree = currentTree;
+        // Build off-screen, then swap in one step: a snapshot painted by
+        // category-tree-boot.js is replaced without an empty intermediate frame.
+        const staging = document.createElement("div");
+        tree = staging;
         const personal = branch(text("personal"), "personal");
         const teams = branch(text("teams"), "teams");
-        const grouped = new Map();
-        nestedCategories(categories.filter(category => category.scope === "personal"), personal);
-        for (const category of categories.filter(category => category.scope === "team")) {
-          if (!grouped.has(category.teamId)) grouped.set(category.teamId, branch(category.teamName, `team:${category.teamId}`, teams));
-        }
-        for (const [teamId, group] of grouped) nestedCategories(categories.filter(category => category.scope === "team" && category.teamId === teamId), group);
+        const forest = categoryForest(categories);
+        nestedCategories(forest.personal, personal);
+        for (const team of forest.teams) nestedCategories(team.nodes, branch(team.teamName, `team:${team.teamId}`, teams));
         if (!categories.length) { const empty = document.createElement("p"); empty.textContent = text("empty"); tree.append(empty); }
+        const nodes = [...(staging.childNodes || staging.children)];
+        if (typeof currentTree.replaceChildren === "function") currentTree.replaceChildren(...nodes);
+        else currentTree.append(...nodes);
+        tree = currentTree;
       }
+      built = true;
+      saveSnapshot();
       const current = categories.find(category => category.id === selected && category.canWrite !== false);
       for (const row of rows) {
         const choices = categories.filter(category => category.canWrite !== false);

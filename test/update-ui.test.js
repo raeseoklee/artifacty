@@ -93,7 +93,7 @@ test("update progress tracks structured steps without claiming completion before
   for (const run of [{state:"queued"}, {state:"running",step:"future-step"}, {state:"running",step:"recovery"}, {state:"failed",step:"completed"}, {state:"interrupted",step:"completed"}]) {
     const html = render({run});
     assert.match(html, /role="progressbar"/);
-    assert.doesNotMatch(html, /aria-valuenow=|data-update-step[^>]*>All update steps completed/);
+    assert.doesNotMatch(html, /role="progressbar"[^>]*aria-valuenow=|data-update-step[^>]*>All update steps completed/);
   }
 });
 
