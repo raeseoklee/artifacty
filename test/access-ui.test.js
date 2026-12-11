@@ -53,3 +53,14 @@ test("artifact sharing navigation is limited to owner and administrator", () => 
   }
   assert.match(renderAccountPage({ baseUrl: "http://localhost", user }), /href="\/admin\/access"/);
 });
+
+test("account token list labels a revoked token instead of showing a bare date", () => {
+  const tokens = [
+    { id: "t1", name: "Live", scopes: ["read"], createdAt: "2026-12-01T00:00:00Z" },
+    { id: "t2", name: "Old", scopes: ["read"], createdAt: "2026-12-01T00:00:00Z", revokedAt: "2026-12-11T13:30:00Z" }
+  ];
+  const english = renderAccountPage({ baseUrl: "http://localhost", user, tokens });
+  assert.match(english, /Revoked · /);
+  assert.equal((english.match(/\/account\/tokens\/t2\/revoke/g) || []).length, 0, "a revoked token offers no revoke button");
+  assert.match(renderAccountPage({ baseUrl: "http://localhost", user, tokens, locale: "ko" }), /폐기됨 · /);
+});

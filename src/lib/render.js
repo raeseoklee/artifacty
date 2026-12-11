@@ -138,7 +138,7 @@ export function renderDashboard({ artifacts, baseUrl, filters = {}, pagination, 
 }
 
 function renderArtifactRow(artifact, view, readOnly = false) {
-  const tags = artifact.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("");
+  const tags = artifact.tags.map((tag) => `<span class="tag" title="${escapeAttribute(tag)}">${escapeHtml(tag)}</span>`).join("");
   const status = artifact.archivedAt ? statusBadge("archived") : "";
   const visibility = visibilityBadge(artifact, view);
   const publisher = publisherDisplay(artifact, view);
@@ -765,7 +765,7 @@ export function renderAccountPage({ baseUrl, user, tokens = [], createdToken = "
       <td>${escapeHtml((token.scopes || ["read", "write"]).join(", "))}</td>
       <td>${renderDateTime(token.createdAt, view)}</td>
       <td>${token.lastUsedAt ? renderDateTime(token.lastUsedAt, view) : view.text("ui.never")}</td>
-      <td>${token.revokedAt ? renderDateTime(token.revokedAt, view) : view.text("ui.active")}</td>
+      <td>${token.revokedAt ? `${view.text("ui.revoked")} · ${renderDateTime(token.revokedAt, view)}` : view.text("ui.active")}</td>
       <td>
         ${token.revokedAt ? "" : `<form method="post" action="/account/tokens/${encodeURIComponent(token.id)}/revoke">
           <button type="submit" class="btn btn-outline-danger">${view.text("ui.revoke")}</button>
@@ -3039,6 +3039,7 @@ ${darkThemeVariables}
     /* Grouped inset list: one rounded container, hairlines inset from the leading edge. */
     .artifact-list {
       --row-inset: var(--sp-4);
+      container: artifact-list / inline-size;
       overflow: hidden;
       border: 1px solid var(--group-edge);
       border-radius: var(--r-group);
@@ -3079,6 +3080,31 @@ ${darkThemeVariables}
     .row-formats .badge-type { padding: 0; background: none; color: var(--label-2); font-size: var(--fs-callout); font-weight: 400; }
     .row-version { color: var(--label-2); font-family: var(--mono); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
     .tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+    /* A long tag shortens with an ellipsis instead of spilling into the next column; its title shows the full text. */
+    .tags .tag { display: inline-block; max-width: 100%; overflow: hidden; line-height: 18px; text-overflow: ellipsis; vertical-align: middle; }
+    /* The row's four columns need about 640px. Stack them by the list's own width,
+       not the window's, so a wide sidebar or the category controls beside each row
+       never push the row into the next column. */
+    @container artifact-list (max-width: 700px) {
+      .artifact-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px var(--sp-3); }
+      .artifact-row .row-main, .artifact-row .tags { grid-column: 1 / -1; }
+      .row-agent { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+      .row-formats { justify-content: flex-end; }
+    }
+    @media (min-width: 1100px) {
+      @container artifact-list (max-width: 900px) {
+        .artifact-row-shell > .artifact-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px var(--sp-3); }
+        .artifact-row-shell > .artifact-row :is(.row-main, .tags) { grid-column: 1 / -1; }
+        .artifact-row-shell > .artifact-row .row-agent { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+        .artifact-row-shell > .artifact-row .row-formats { justify-content: flex-end; }
+      }
+      @container artifact-list (max-width: 1060px) {
+        .artifact-row-shell.has-category-remove > .artifact-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px var(--sp-3); }
+        .artifact-row-shell.has-category-remove > .artifact-row :is(.row-main, .tags) { grid-column: 1 / -1; }
+        .artifact-row-shell.has-category-remove > .artifact-row .row-agent { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+        .artifact-row-shell.has-category-remove > .artifact-row .row-formats { justify-content: flex-end; }
+      }
+    }
     .empty { padding: var(--sp-12) var(--sp-6); color: var(--label-2); font-size: var(--fs-body); text-align: center; }
 
     /* Badges: one compact shape; formats carry a colored dot so they scan by hue and by name. */

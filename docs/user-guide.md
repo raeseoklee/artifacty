@@ -240,7 +240,11 @@ Open **Email / SMTP**, select **Enable password reset emails**, enter the host, 
 
 ![Account and API tokens — English UI](assets/screenshots/account.png)
 
-Open **Account & API tokens**, enter a token name, and select the required scopes before creating it. The full token appears only at creation. Store it securely and check its name and scopes in the list. Revoke tokens you no longer need. Never include a token in a screenshot or public document.
+Open **Account & API tokens**, enter a token name, and select the required scopes before creating it. The full token appears only at creation. Store it securely and check its name and scopes in the list. Revoke tokens you no longer need. A revoked token shows **Revoked** and the date and time of revocation in the **Status** column. Never include a token in a screenshot or public document.
+
+![API tokens list with a revoked token — English UI](assets/screenshots/account-token-revoked.png)
+
+The same page has a **Preferences** section. It sets whether dragging artifacts from one category to another moves or copies them. See [Choose the drag default](organizing-artifacts.md#choose-the-drag-default).
 
 ### Notifications
 
