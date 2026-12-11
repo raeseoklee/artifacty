@@ -110,7 +110,16 @@ The sidebar groups categories under **Personal** and **Teams**, with a separate 
 4. Wait for the addition result. Adding to a category keeps the artifact in its existing categories and does not change its sharing permissions.
 5. Use **Undo** to remove only the memberships newly added by the latest action. Pre-existing memberships remain. Undo is temporary page state, not a persistent operation history.
 
-If some additions fail, successful additions remain. Read the result before retrying; **Undo**, when offered, applies to the successful new additions. Refresh the filtered list to verify its members. To remove an existing membership, use the artifact’s **Categories** page and clear **Included**.
+If some additions fail, successful additions remain. Read the result before retrying; **Undo**, when offered, applies to the successful new additions. Refresh the filtered list to verify its members.
+
+### Remove artifacts from a category
+
+1. In the sidebar, select the category to filter the artifact list.
+2. On the row, select **Remove from category**. As with **Add to category**, the button acts on the selected group when that row is selected; otherwise, it acts only on that row.
+3. Wait for the result. Removed rows leave the filtered list. Removal deletes only the category membership: the artifact, its other categories, and its sharing permissions stay unchanged.
+4. Use **Undo** to add back only the memberships removed by the latest action. Undo is temporary page state, not a persistent operation history.
+
+If some removals fail, successful removals remain. You can also open the artifact’s **Categories** page from the **More** menu and clear **Included** for each category.
 
 Categories reuse existing teams. The page shows the teams available to you. Administrators can follow **Manage teams and members** to Access settings; other users ask an administrator to change membership.
 

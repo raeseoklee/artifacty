@@ -71,7 +71,7 @@ export function renderCategoriesBody({ categories, teams, artifact, view, user }
 // Keeping this shell independent of category data lets every page share it.
 export function renderCategoryNavigation({ user, view }) {
   if (!user) return "";
-  const keys = ["allArtifacts", "manage", "personal", "teams", "empty", "loadError", "added", "alreadyIncluded", "undo", "undone", "choose", "dropHint", "partialError", "selectionLimit", "saving", "error"];
+  const keys = ["allArtifacts", "manage", "personal", "teams", "empty", "loadError", "added", "alreadyIncluded", "undo", "undone", "choose", "dropHint", "partialError", "selectionLimit", "saving", "error", "remove", "removeFrom", "removed", "notIncluded", "removalUndone", "partialRemoveError"];
   const messages = Object.fromEntries(keys.map(key => [key, view.raw(`category.${key}`, { count: "{count}", name: "{name}" })]));
   const current = new URL(view.currentPath || "/", "http://artifacty.local");
   return `<details class="category-navigation" data-category-navigation data-category-user="${escape(user.id)}" data-category-selected="${escape(current.searchParams.get("categoryId") || "")}" data-category-home="${escape(view.href("/"))}" data-category-messages="${escape(JSON.stringify(messages))}" open>

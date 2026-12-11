@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCategoryNavigation } from '../src/lib/category-ui.js';
-import { categoryArtifactIds, addCategoryArtifacts } from '../src/client/categories.js';
+import { categoryArtifactIds, addCategoryArtifacts, removeCategoryArtifacts } from '../src/client/categories.js';
 
 test('category navigation is private to signed-in users and escapes its initial context', () => {
   const view = { currentPath:'/?categoryId=research', raw:key=>key, text:key=>key, href:value=>value };
@@ -42,6 +42,19 @@ test('older membership responses do not offer destructive undo', async () => {
   assert.deepEqual(result,{added:[],failed:[]});
 });
 
+test('removing category memberships reports only real removals and keeps successes on failure', async () => {
+  const calls = [];
+  const result = await removeCategoryArtifacts(async (url, options) => {
+    calls.push({url,options});
+    if (url.endsWith('/denied')) return {ok:false};
+    if (url.endsWith('/network')) throw new Error('network');
+    return {ok:true,json:async()=>({changed:!url.endsWith('/absent')})};
+  },'team/category',['in','absent','denied','network','in']);
+  assert.deepEqual(result,{removed:['in'],failed:['denied','network']});
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(({url,options})=>url.startsWith('/api/categories/team%2Fcategory/artifacts/')&&options.method==='DELETE'&&options.credentials==='same-origin'));
+});
+
 function fakeNode(tag = 'div') {
   return { tagName: tag.toUpperCase(), dataset: {}, children: [], attributes: {}, listeners: {}, hidden: false,
     append(...nodes) { for (const node of nodes) { node.parentElement = this; this.children.push(node); } },
@@ -50,10 +63,10 @@ function fakeNode(tag = 'div') {
     classList: { add() {}, remove() {} }
   };
 }
-function navigationFixture() {
+function navigationFixture(selected = '') {
   const makeNavigation = () => {
     const navigation = fakeNode('details');
-    navigation.dataset = { categoryUser: 'u', categoryMessages: JSON.stringify({personal:'Personal',teams:'Teams',added:'Added {count} to {name}',undone:'Undone',choose:'Add',saving:'Saving'}), categoryHome:'/', categorySelected:'' };
+    navigation.dataset = { categoryUser: 'u', categoryMessages: JSON.stringify({personal:'Personal',teams:'Teams',added:'Added {count} to {name}',undone:'Undone',choose:'Add',saving:'Saving',remove:'Remove',removeFrom:'Remove from {name}',removed:'Removed {count} from {name}',removalUndone:'Removal undone'}), categoryHome:'/', categorySelected:selected };
     navigation.fields = { '[data-category-tree]':fakeNode(), '[data-category-nav-status]':fakeNode('p'), '[data-category-undo]':fakeNode('button') };
     navigation.querySelector = selector => navigation.fields[selector];
     return navigation;
@@ -83,6 +96,40 @@ test('desktop and mobile trees hydrate once and share addition and undo state', 
   await navigations[1].fields['[data-category-undo]'].listeners.click();
   assert.equal(calls.filter(call=>call.options?.method==='DELETE').length,1);
   for (const nav of navigations) assert.equal(nav.fields['[data-category-undo]'].hidden,true);
+});
+
+test('a category-filtered list removes rows from that category and undo restores them', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const {document,navigations,row} = navigationFixture('c');
+  const calls=[];
+  await enhanceCategoryNavigation(document, async (url, options) => {
+    calls.push({url,options});
+    return {ok:true,json:async()=>url==='/api/categories'?{categories:[{id:'c',name:'Research',scope:'personal'}]}:{changed:true}};
+  }, null);
+  const button=row.children.find(child=>child.className?.includes('category-quick-remove'));
+  assert.equal(button.textContent,'Remove');
+  assert.equal(button.attributes['aria-label'],'Remove from Research');
+  await button.listeners.click();
+  assert.deepEqual(calls.slice(1).map(call=>[call.url,call.options.method]),[['/api/categories/c/artifacts/a','DELETE']]);
+  assert.equal(row.hidden,true);
+  for (const nav of navigations) {
+    assert.equal(nav.fields['[data-category-nav-status]'].textContent,'Removed 1 from Research');
+    assert.equal(nav.fields['[data-category-undo]'].hidden,false);
+  }
+  await navigations[0].fields['[data-category-undo]'].listeners.click();
+  assert.deepEqual(calls.at(-1).options.method,'PUT');
+  assert.equal(row.hidden,false);
+  for (const nav of navigations) {
+    assert.equal(nav.fields['[data-category-nav-status]'].textContent,'Removal undone');
+    assert.equal(nav.fields['[data-category-undo]'].hidden,true);
+  }
+});
+
+test('an unfiltered list offers no category removal', async () => {
+  const { enhanceCategoryNavigation } = await import('../src/client/categories.js');
+  const {document,row} = navigationFixture();
+  await enhanceCategoryNavigation(document, async () => ({ok:true,json:async()=>({categories:[{id:'c',name:'Research',scope:'personal'}]})}), null);
+  assert.ok(!row.children.some(child=>child.className?.includes('category-quick-remove')));
 });
 
 test('blocked browser storage does not prevent category navigation', async (t) => {
