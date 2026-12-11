@@ -195,3 +195,16 @@ test("dashboard omits storage backend details and shows the installed release on
     }
   }
 });
+
+test("artifact rows stack by the list's own width and long tags stay inside their column", () => {
+  const artifact = { id: "a1", title: "Row", tags: ["report6-web-designer", 'quote"<tag>'], format: "markdown", artifactType: "document", latestVersion: 1, updatedAt: "2026-12-11T00:00:00Z", provenance: {} };
+  const html = render({ artifacts: [artifact], user: { id: "u1", role: "user", name: "U" } });
+  // The list is a size container, so the sidebar width and the category controls beside each row count.
+  assert.match(html, /\.artifact-list \{[^}]*container: artifact-list \/ inline-size;/);
+  assert.match(html, /@container artifact-list \(max-width: 700px\)/);
+  assert.match(html, /\.artifact-row-shell\.has-category-remove > \.artifact-row \{ grid-template-columns: minmax\(0, 1fr\) auto;/);
+  assert.match(html, /\.tags \.tag \{[^}]*text-overflow: ellipsis;/);
+  // The full tag stays available on hover, escaped.
+  assert.match(html, /<span class="tag" title="report6-web-designer">report6-web-designer<\/span>/);
+  assert.match(html, /<span class="tag" title="quote&quot;&lt;tag&gt;">quote&quot;&lt;tag&gt;<\/span>/);
+});
