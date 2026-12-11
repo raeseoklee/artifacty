@@ -133,6 +133,25 @@ Names contain 1–120 characters after trimming. With the nested-category change
 
 A saved view stores a set of search filters. A category stores explicit artifact memberships. Use a category for a hand-picked working set, and a saved view for results that should follow filter conditions.
 
+### Let an agent organize categories
+
+An MCP agent, such as Claude Code or Codex, can suggest categories for your artifacts and file them after you approve. The agent must connect as you, with a personal API token or a signed-in account; anonymous and shared-token connections cannot use categories. To add or remove memberships, the token also needs the `write` scope. The `artifacty_categorize` MCP prompt runs these steps for you.
+
+1. **Suggest.** The agent calls `artifacty_category_suggest` for chosen artifacts or for artifacts in none of your categories. This call only reads; it changes nothing.
+2. **Review.** The agent shows you each artifact with its best existing categories, their paths, and scores, and asks which to use. When no category fits well (`noGoodMatch`), the agent can offer to create one with `artifacty_category_create` after you confirm its name and scope. Team categories are visible to every member of that team, so check those suggestions with care.
+3. **Dry run.** The agent calls `artifacty_category_apply` with the changes you chose. This tool runs as a dry run unless the agent sets `dryRun: false`, so the first call only returns the plan. The plan marks changes that would do nothing because the artifact is already in that category.
+4. **Apply.** After you approve the plan, the agent calls `artifacty_category_apply` again with the same changes and `dryRun: false`. The call applies all of the changes, or none of them if one category or artifact is unavailable.
+5. **Undo.** The result includes an `undo` list. To reverse the whole change, ask the agent to call `artifacty_category_apply` with that list and `dryRun: false`. To remove one mistaken addition, the agent can call `artifacty_category_set_membership` with `present: false`, or you can use **Remove from category** in the browser.
+
+Artifacty does not apply a suggestion on its own. The server's MCP instructions, the suggestion result, and the apply tool all tell the agent to ask you first and to change categories only after you approve. Artifacty cannot enforce what an agent says to you, so read the plan before you approve it.
+
+Artifacty ranks only your own personal categories and the team categories you can use. It compares each artifact with the readable, non-archived artifacts already in each category; a category with no members is compared through its name and path. It does not call a language model.
+
+- **With embeddings.** When an embedding provider is configured (see [embeddings](embeddings.md)) and the artifact has a stored embedding, the score is mostly semantic similarity to the category's members, with a smaller weight for title and tag overlap. Similarity counts only as far as it rises above the artifact's typical similarity to the other artifacts in the store, so an unrelated category scores low even when the model rates all text as fairly similar. The result reports `method: "semantic"`.
+- **Without embeddings.** When embeddings are disabled (`ARTIFACTY_EMBEDDINGS_PROVIDER=disabled`) or an artifact has no stored embedding, the score uses only the overlap of title words and tags. The result reports `method: "lexical"`.
+
+Each candidate shows its `score` (0 to 1) and the `signals` behind it. Candidates below the minimum score (default 0.25) are weak; the agent should say so rather than recommend them. One suggestion call accepts up to 50 artifacts, and one apply call accepts up to 100 changes. See the [MCP reference](mcp-public-api.md#category-tools) for arguments and results.
+
 ## Read author history
 
 ![Version author details showing an original Claude Code author and a later Codex version](assets/screenshots/manual-provenance.png)

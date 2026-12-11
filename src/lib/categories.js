@@ -254,3 +254,82 @@ export async function listCategoryArtifactIds(store = createStore(), id, { acces
     return visibleArtifactIds(db, id, access, includeArchived);
   } finally { db.close(); }
 }
+
+export const MAX_CATEGORY_MEMBERSHIP_CHANGES = 100;
+
+function invalidMembership(message) {
+  return Object.assign(new Error(message), { statusCode: 400, code: "INVALID_INPUT" });
+}
+
+function normalizeMembershipChanges(changes) {
+  if (!Array.isArray(changes)) throw invalidMembership("changes must be an array");
+  if (!changes.length) throw invalidMembership("changes must contain at least one entry");
+  if (changes.length > MAX_CATEGORY_MEMBERSHIP_CHANGES) {
+    throw invalidMembership(`changes must contain at most ${MAX_CATEGORY_MEMBERSHIP_CHANGES} entries`);
+  }
+  const seen = new Map();
+  const result = [];
+  for (const entry of changes) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw invalidMembership("Each change must be an object");
+    const { categoryId, artifactId, present } = entry;
+    if (typeof categoryId !== "string" || !categoryId.trim()) throw invalidMembership("categoryId must be a non-empty string");
+    if (typeof artifactId !== "string" || !artifactId.trim()) throw invalidMembership("artifactId must be a non-empty string");
+    if (typeof present !== "boolean") throw invalidMembership("present must be true or false");
+    const key = JSON.stringify([categoryId, artifactId]);
+    if (seen.has(key)) {
+      if (seen.get(key) !== present) throw invalidMembership("Conflicting changes for the same category and artifact");
+      continue;
+    }
+    seen.set(key, present);
+    result.push({ categoryId, artifactId, present });
+  }
+  return result;
+}
+
+export async function setCategoryMemberships(store = createStore(), changes, { access, audit, dryRun = false } = {}) {
+  const entries = normalizeMembershipChanges(changes);
+  const db = openDatabase(store);
+  try {
+    return transaction(db, () => {
+      access = currentAccess(db, access);
+      const categories = new Map();
+      const results = [];
+      for (const { categoryId, artifactId, present } of entries) {
+        if (!categories.has(categoryId)) categories.set(categoryId, categoryInDb(db, categoryId, access));
+        const category = categories.get(categoryId);
+        assertReadableArtifact(db, artifactId, access);
+        const wasPresent = Boolean(db.prepare("SELECT 1 FROM category_artifacts WHERE category_id = ? AND artifact_id = ?").get(categoryId, artifactId));
+        results.push({
+          categoryId,
+          categoryName: category.name,
+          scope: category.scope,
+          teamId: category.team_id || null,
+          artifactId,
+          present,
+          wasPresent,
+          changed: wasPresent !== present
+        });
+      }
+      const undo = results.filter((item) => item.changed)
+        .map(({ categoryId, artifactId, present }) => ({ categoryId, artifactId, present: !present }));
+      if (!dryRun) {
+        const touched = new Set();
+        for (const item of results) {
+          if (!item.changed) continue;
+          const category = categories.get(item.categoryId);
+          const change = item.present
+            ? db.prepare("INSERT OR IGNORE INTO category_artifacts (category_id, artifact_id, added_by, created_at) VALUES (?, ?, ?, ?)")
+              .run(item.categoryId, item.artifactId, access.userId, new Date().toISOString())
+            : db.prepare("DELETE FROM category_artifacts WHERE category_id = ? AND artifact_id = ?").run(item.categoryId, item.artifactId);
+          if (!change.changes) continue;
+          touched.add(item.categoryId);
+          auditMutation(db, item.present ? "category-artifact-add" : "category-artifact-remove", category, access, audit, item.artifactId);
+        }
+        for (const categoryId of touched) {
+          db.prepare("UPDATE categories SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), categoryId);
+        }
+      }
+      return { dryRun: Boolean(dryRun), results, changedCount: undo.length, undo };
+    });
+  } finally { db.close(); }
+}

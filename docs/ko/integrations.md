@@ -266,6 +266,7 @@ Codex는 MCP로 후속 작업용 아티팩트를 직접 게시할 수 있습니�
 - 찾기와 읽기(읽기 전용): `artifacty_find_related`, `artifacty_list`, `artifacty_get`, `artifacty_diff`, `artifacty_audit`, `artifacty_info`, `artifacty_wait`
 - 연결과 검토: `artifacty_link`, `artifacty_unlink`, `artifacty_comment`, `artifacty_resolve_comment`, `artifacty_set_review_status`
 - 정리와 설명: `artifacty_collection_create`, `artifacty_collection_update`, `artifacty_explain`
+- 카테고리: `artifacty_category_list`, `artifacty_category_suggest`(읽기 전용), `artifacty_category_create`, `artifacty_category_set_membership`, `artifacty_category_apply`. 이 도구들은 로그인한 개인 사용자로 인증해야 합니다. 에이전트는 카테고리 제안을 먼저 보여 주고, 사용자가 시험 실행 계획을 승인한 뒤에만 카테고리를 변경합니다. 자세한 내용은 [에이전트에게 카테고리 정리 맡기기](organizing-artifacts.md#에이전트에게-카테고리-정리-맡기기)를 참고하세요.
 
 데이터를 변경하는 MCP 도구는 저장 전에 일반적인 API 키와 개인키 패턴을 검사합니다. 의도적으로 예외를 허용하는 경우에만 `allowSecrets: true`를 전달하세요.
 
@@ -307,6 +308,7 @@ Artifacty는 읽기 전용 MCP 리소스도 제공합니다.
 - `artifacty_test_report`: 검증 근거입니다.
 - `artifacty_visual_qa`: 스크린샷, 미디어, 브라우저 검증 근거입니다.
 - `artifacty_release_notes`: 게시 근거와 위험을 포함한 릴리스 노트입니다.
+- `artifacty_categorize`: 카테고리를 제안하고 사용자와 함께 검토한 뒤, 승인한 변경만 적용합니다.
 
 공개 MCP 인터페이스는 [MCP 공개 API](mcp-public-api.md)를 참고하세요.
 
