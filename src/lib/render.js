@@ -1,6 +1,7 @@
 import { currentDisplayTimeZone, supportedDisplayTimeZones } from "./display-settings.js";
 import { renderCategoryFilter, renderCategoriesBody, renderCategoryNavigation, categoryPathLabel } from "./category-ui.js";
 import { renderCategoryOrganizerBody } from "./category-organizer-ui.js";
+import { renderTeamCards } from "./team-members-ui.js";
 import { parseCollection } from "./collections.js";
 import { renderExplainer } from "./render-explainer.js";
 import { uiIcon } from "./ui-icons.js";
@@ -1181,20 +1182,17 @@ export function renderAdminAccessPage({ baseUrl, user, mode, teams = [], users =
             <button type="submit" class="btn btn-primary">${view.text("access.saveNetwork")}</button>
           </form>
         </section>
-        <section class="meta-card"><h2>${view.text("access.teams")}</h2>
+        <section class="meta-card access-teams"><h2>${view.text("access.teams")}</h2>
           <form class="editor-form auth-form" method="post" action="/admin/teams">${localeInput(view.locale)}
             <label class="field"><span>${view.text("access.teamName")}</span><input name="name" required class="form-control"></label>
             <button type="submit" class="btn btn-primary">${view.text("access.createTeam")}</button>
           </form>
-          ${teams.length ? teams.map((team) => `<section><h3>${escapeHtml(team.name)}</h3>
-            <form class="editor-form" method="post" action="/admin/teams/${encodeURIComponent(team.id)}/members">${localeInput(view.locale)}
-              <fieldset><legend>${view.text("access.members")}</legend>${accessCheckboxes(users, "userIds", team.memberIds || [], view)}</fieldset>
-              <button type="submit" class="btn btn-primary">${view.text("access.saveMembers")}</button>
-            </form></section>`).join("") : `<p class="muted">${view.text("access.noTeams")}</p>`}
+          ${renderTeamCards({ teams, users, currentUserId: user?.id || "", view, localeField: localeInput(view.locale) })}
         </section>
         <section class="meta-card"><h2>${view.text("access.samples")}</h2><p>${view.text("access.samplesHelp")}</p>
           ${["install", "remove"].map((action) => `<form method="post" action="/admin/samples/${action}">${localeInput(view.locale)}<button type="submit" class="btn btn-outline-secondary">${view.text(`access.samples.${action}`)}</button></form>`).join("")}</section>
-      </main>`
+      </main>`,
+    afterBody: teams.length ? '<script type="module" src="/assets/team-members.js"></script>' : ""
   });
 }
 
