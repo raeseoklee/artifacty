@@ -12,11 +12,16 @@ import { ensureStore, openDatabase, transaction, insertAuditRow, ForbiddenError,
 export const ARTIFACT_DEFAULTS_KEY = "artifact_defaults";
 export const SHARE_PERMISSION_VALUES = Object.freeze(["read", "comment", "edit"]);
 export const MAX_AUTO_SHARE_TEAMS = 10;
+// What MCP does when an agent creates an artifact without `autoShare` while
+// automatic team sharing is configured and the client cannot ask the person
+// through elicitation: "ask" refuses the create until the agent asks the
+// person, "notify" creates it with the automatic shares and tells the agent.
+export const MCP_SHARE_CONFIRMATION_VALUES = Object.freeze(["ask", "notify"]);
 
-const ALLOWED_KEYS = ["visibility", "autoShareTeams", "sharePermission"];
+const ALLOWED_KEYS = ["visibility", "autoShareTeams", "sharePermission", "mcpShareConfirmation"];
 
 export function baseArtifactDefaults() {
-  return { visibility: "team", autoShareTeams: [], sharePermission: "read" };
+  return { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" };
 }
 
 function invalid(message) {
@@ -62,7 +67,8 @@ export function normalizeArtifactDefaults(value) {
   return {
     visibility: value.visibility === undefined ? base.visibility : normalizeChoice(value.visibility, VISIBILITY_VALUES, "visibility"),
     autoShareTeams: value.autoShareTeams === undefined ? base.autoShareTeams : normalizeAutoShareTeams(value.autoShareTeams),
-    sharePermission: value.sharePermission === undefined ? base.sharePermission : normalizeChoice(value.sharePermission, SHARE_PERMISSION_VALUES, "sharePermission")
+    sharePermission: value.sharePermission === undefined ? base.sharePermission : normalizeChoice(value.sharePermission, SHARE_PERMISSION_VALUES, "sharePermission"),
+    mcpShareConfirmation: value.mcpShareConfirmation === undefined ? base.mcpShareConfirmation : normalizeChoice(value.mcpShareConfirmation, MCP_SHARE_CONFIRMATION_VALUES, "mcpShareConfirmation")
   };
 }
 
@@ -84,8 +90,17 @@ export function readArtifactDefaultsInDb(db) {
   return { ...stored, autoShareTeams: existingTeams(db, stored.autoShareTeams), corrupt: false };
 }
 
-function publicShape({ visibility, autoShareTeams, sharePermission }) {
-  return { visibility, autoShareTeams: autoShareTeams.map((entry) => ({ ...entry })), sharePermission };
+function publicShape({ visibility, autoShareTeams, sharePermission, mcpShareConfirmation }) {
+  return { visibility, autoShareTeams: autoShareTeams.map((entry) => ({ ...entry })), sharePermission, mcpShareConfirmation };
+}
+
+// Adds each team's current name to the automatic team shares, for messages
+// that must name the teams: the create forms, the MCP share confirmation,
+// and create results. Reads with an open handle, inside the caller's
+// transaction when there is one.
+export function namedAutoShareTeamsInDb(db, entries) {
+  const name = db.prepare("SELECT name FROM teams WHERE id = ?");
+  return entries.map(({ teamId, permission }) => ({ teamId, teamName: name.get(teamId)?.name || teamId, permission }));
 }
 
 async function withDatabase(store, action) {
@@ -96,6 +111,15 @@ async function withDatabase(store, action) {
 
 export async function getArtifactDefaults(store) {
   return withDatabase(store, (db) => publicShape(readArtifactDefaultsInDb(db)));
+}
+
+// The automatic team shares with team names, plus the MCP confirmation
+// setting. Used before a create to describe what it would share.
+export async function getAutoSharePlan(store) {
+  return withDatabase(store, (db) => {
+    const state = readArtifactDefaultsInDb(db);
+    return { teams: namedAutoShareTeamsInDb(db, state.autoShareTeams), mcpShareConfirmation: state.mcpShareConfirmation };
+  });
 }
 
 // Same as getArtifactDefaults, plus `corrupt` so the admin page can warn

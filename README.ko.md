@@ -239,6 +239,8 @@ artifacty publish --title "handoff note" --format markdown --source codex --cont
 Review the API plan."
 ```
 
+관리자가 팀 자동 공유를 설정했다면 `publish`와 `import`는 새 아티팩트를 그 팀들과 공유합니다. 이 팀 공유 없이 만들려면 `--no-auto-share`를 추가하세요. 예를 들어 `artifacty publish --title "draft" --content "# Draft" --visibility private --no-auto-share`처럼 실행합니다. JSON 출력의 `sharing.autoShared`에 실제로 적용한 팀 공유가 표시됩니다.
+
 다른 에이전트가 만든 아티팩트를 가져와 Artifacty 형식으로 변환하세요.
 
 ```bash
@@ -774,6 +776,7 @@ Artifacty가 읽는 모든 `ARTIFACTY_*` 변수를 아래에 정리했습니다.
 | `ARTIFACTY_MCP_MODE` | `local` 또는 `bridge`. `bridge`는 stdio MCP를 `ARTIFACTY_MCP_URL`로 전달 | `local` |
 | `ARTIFACTY_MCP_HTTP` | `true`이면 실행 중인 서버에 HTTP MCP도 제공 | `false` |
 | `ARTIFACTY_MCP_TIMEOUT_MS` | 브리지 모드 MCP HTTP 요청 시간 제한 | `30000` |
+| `ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS` | stdio MCP가 공유 여부 질문(elicitation)에 대한 사용자의 답을 기다리는 시간(밀리초). 시간이 지나면 아티팩트를 만들지 않습니다 | `120000` |
 | `ARTIFACTY_MCP_ALLOWED_ORIGINS` | 서버 자신의 출처 외에 HTTP `/mcp`를 호출할 수 있는 브라우저 출처(쉼표로 구분). 그 밖의 `Origin` 헤더는 `403`으로 거부하며, 에이전트는 이 헤더를 보내지 않음 | 미설정 |
 | `ARTIFACTY_API_TOKEN` | HTTP API와 LAN/팀 공유에 필요한 공용 토큰 | — |
 | `ARTIFACTY_LOCALE` | 관리자 언어 설정을 저장하기 전의 초기 UI 기본값(`en` 또는 `ko`) | `en` |

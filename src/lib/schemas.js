@@ -522,9 +522,36 @@ export const artifactSharingSchema = {
   },
   required: ["userIds", "teamIds", "userPermissions", "teamPermissions"]
 };
+artifactSharingSchema.properties.visibility = { type: "string", enum: ["private"], description: "Present after makePrivate: the artifact's new visibility." };
+artifactSharingSchema.properties.previousVisibility = { type: "string", enum: ["private", "team", "public"], description: "Present after makePrivate." };
+artifactSharingSchema.properties.removed = {
+  type: "object",
+  description: "Present after makePrivate: the user and team shares that were removed.",
+  properties: { userIds: { type: "array", items: { type: "string" } }, teamIds: { type: "array", items: { type: "string" } } },
+  required: ["userIds", "teamIds"]
+};
+
+// The automatic team shares a create applied (POST /api/artifacts,
+// POST /api/import, and the MCP create tools).
+export const createSharingSchema = {
+  type: "object",
+  description: "Automatic team shares applied when the artifact was created. Empty when autoShare was false or no automatic sharing is configured.",
+  properties: {
+    autoShared: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { teamId: { type: "string" }, teamName: { type: "string" }, permission: sharePermissionSchema },
+        required: ["teamId", "teamName", "permission"]
+      }
+    }
+  },
+  required: ["autoShared"]
+};
 
 export const schemas = {
   ArtifactSharing: artifactSharingSchema,
+  CreateSharing: createSharingSchema,
   Explainer: explainerSchema,
   Category: categorySchema,
   CategoryList: { type: "object", properties: { categories: { type: "array", items: categorySchema }, preferences: { type: "object", description: "The session user's category preferences. Present on GET /api/categories.", properties: { categoryDragDefault: { type: "string", enum: ["move", "copy"] } }, required: ["categoryDragDefault"] } }, required: ["categories"] },

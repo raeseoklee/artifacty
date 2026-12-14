@@ -3,7 +3,9 @@ import { resolveRemote } from "./lib/remotes.js";
 import { isMainModule } from "./lib/entrypoint.js";
 import { explainerSchema } from "./lib/schemas.js";
 import { createSourceExplainer } from "./lib/explainer-service.js";
-import { getArtifactDefaults } from "./lib/artifact-defaults.js";
+import { getArtifactDefaults, getAutoSharePlan } from "./lib/artifact-defaults.js";
+import { getLanguageSettings } from "./lib/language-settings.js";
+import { TRANSLATIONS } from "./lib/i18n.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
@@ -33,6 +35,7 @@ import {
   setArtifactVisibility,
   getArtifactSharing,
   mergeArtifactSharing,
+  makeArtifactPrivate,
   setArtifactSharing,
   setReviewStatus,
   toArtifactSummary,
@@ -125,6 +128,35 @@ const nativeArtifactInputSchema = {
   required: ["title", "content"]
 };
 
+// `autoShare` on every MCP tool that creates an artifact. See
+// confirmAutoShare below for what happens when it is left out.
+const autoShareInputProperty = {
+  autoShare: {
+    type: "boolean",
+    description: "Whether to share the new artifact with the teams the administrator chose for automatic sharing (artifacty_info lists them in artifactDefaults.autoShareTeams). Ask the person before creating unless they already said, then pass true to share or false to keep the artifact unshared. If you leave it out while automatic sharing is configured, the server asks the person through your client (MCP elicitation) when the client supports it; otherwise, depending on the administrator's setting, the call fails with SHARE_CONFIRMATION_REQUIRED and creates nothing, or the artifact is shared and the result includes sharingNextSteps."
+  }
+};
+
+const createSharingOutputProperties = {
+  sharing: {
+    type: "object",
+    description: "Automatic team shares this create applied, and how the sharing decision was made.",
+    properties: {
+      autoShared: {
+        type: "array",
+        items: { type: "object", properties: { teamId: { type: "string" }, teamName: { type: "string" }, permission: { type: "string", enum: ["read", "comment", "edit"] } }, required: ["teamId", "teamName", "permission"] }
+      },
+      confirmation: {
+        type: "string",
+        enum: ["argument", "accepted", "declined", "notify", "none"],
+        description: "argument: autoShare was passed. accepted: the person answered the elicitation. declined: the person declined it, so the artifact was created private without team shares. notify: shared under the administrator's notify setting. none: no automatic sharing is configured."
+      }
+    },
+    required: ["autoShared"]
+  },
+  sharingNextSteps: { type: "string", description: "Present when the person must be told about the sharing result." }
+};
+
 const mutatingArtifactAnnotations = {
   destructiveHint: false,
   idempotentHint: false,
@@ -208,8 +240,13 @@ function createOutputSchema() {
   const base = inlineSchema("ArtifactWithContent");
   return {
     ...base,
-    allOf: [...(base.allOf || []), { type: "object", properties: createPlacementOutputProperties }]
+    allOf: [...(base.allOf || []), { type: "object", properties: { ...createPlacementOutputProperties, ...createSharingOutputProperties } }]
   };
+}
+
+function createWithSharingOutputSchema(extraProperties = {}) {
+  const base = inlineSchema("ArtifactWithContent");
+  return { ...base, allOf: [...(base.allOf || []), { type: "object", properties: { ...createSharingOutputProperties, ...extraProperties } }] };
 }
 
 const categoryWithPathSchema = {
@@ -459,17 +496,17 @@ const tools = [
         ...nativeArtifactInputSchema.properties,
         ...collectionSchema.properties,
         dropUnavailableReferences: { type: "boolean", description: "Explicitly allow removal of hidden or missing references when updating a collection. Earlier versions remain unchanged." },
-        ...(action === "update" ? { id: { type: "string" }, expectedVersion: { type: "integer", minimum: 1 } } : {})
+        ...(action === "update" ? { id: { type: "string" }, expectedVersion: { type: "integer", minimum: 1 } } : autoShareInputProperty)
       },
       required: action === "create" ? ["title", "sections"] : ["id", "expectedVersion", "sections"]
     },
-    outputSchema: inlineSchema("ArtifactWithContent"),
+    outputSchema: action === "create" ? createWithSharingOutputSchema() : inlineSchema("ArtifactWithContent"),
     annotations: mutatingArtifactAnnotations
   })),
   {
     name: "artifacty_create",
     title: "Create Artifact",
-    description: "Create a new Artifacty-native artifact from title, content, format, tags, and metadata. Call artifacty_find_related first and ask the person whether to link a candidate as a reference, publish a new version of it with artifacty_update, or create a separate artifact. Pass chosen reference IDs as references. The result lists relatedCandidates when related artifacts exist and none were linked; ask the person about them. To file the artifact, pass categoryIds the person chose (artifacty_category_suggest with draft gives candidates), or autoCategorize: true only when the person asked for automatic placement. Otherwise the result lists categorySuggestions for a signed-in account with categories; ask the person before adding the artifact to one.",
+    description: "Create a new Artifacty-native artifact from title, content, format, tags, and metadata. Call artifacty_find_related first and ask the person whether to link a candidate as a reference, publish a new version of it with artifacty_update, or create a separate artifact. Pass chosen reference IDs as references. The result lists relatedCandidates when related artifacts exist and none were linked; ask the person about them. To file the artifact, pass categoryIds the person chose (artifacty_category_suggest with draft gives candidates), or autoCategorize: true only when the person asked for automatic placement. Otherwise the result lists categorySuggestions for a signed-in account with categories; ask the person before adding the artifact to one. When the server shares new artifacts with teams automatically, ask the person whether to share this one with those teams unless they already said, and pass autoShare: true or false. The result reports the applied team shares in sharing.autoShared.",
     inputSchema: {
       ...nativeArtifactInputSchema,
       properties: {
@@ -481,7 +518,8 @@ const tools = [
           description: "IDs of existing artifacts this artifact references, usually chosen from artifacty_find_related. Each becomes a \"references\" relation."
         },
         skipRelatedCheck: { type: "boolean", description: "Set true when the person already decided not to link related artifacts, to omit relatedCandidates from the result." },
-        ...createPlacementInputProperties
+        ...createPlacementInputProperties,
+        ...autoShareInputProperty
       }
     },
     outputSchema: createOutputSchema(),
@@ -490,10 +528,10 @@ const tools = [
   {
     name: "artifacty_publish",
     title: "Publish Artifact",
-    description: "Backwards-compatible alias for artifacty_create. It accepts categoryIds and autoCategorize and reports category placement the same way, but does not list relatedCandidates.",
+    description: "Backwards-compatible alias for artifacty_create. It accepts categoryIds, autoCategorize, and autoShare and reports category placement and automatic team shares the same way, but does not list relatedCandidates.",
     inputSchema: {
       ...nativeArtifactInputSchema,
-      properties: { ...nativeArtifactInputSchema.properties, ...createPlacementInputProperties }
+      properties: { ...nativeArtifactInputSchema.properties, ...createPlacementInputProperties, ...autoShareInputProperty }
     },
     outputSchema: createOutputSchema(),
     annotations: mutatingArtifactAnnotations
@@ -532,7 +570,7 @@ const tools = [
   {
     name: "artifacty_import",
     title: "Import Agent Artifact",
-    description: "Convert an artifact produced by Claude, Codex, Gemini, GitHub Copilot, Cursor, or another agent into Artifacty format and save it.",
+    description: "Convert an artifact produced by Claude, Codex, Gemini, GitHub Copilot, Cursor, or another agent into Artifacty format and save it. When the server shares new artifacts with teams automatically, ask the person whether to share this one unless they already said, and pass autoShare.",
     inputSchema: {
       type: "object",
       properties: {
@@ -568,11 +606,13 @@ const tools = [
         allowSecrets: {
           type: "boolean",
           description: "Set true only when intentionally storing content that matches secret patterns."
-        }
+        },
+        visibility: nativeArtifactInputSchema.properties.visibility,
+        ...autoShareInputProperty
       },
       required: []
     },
-    outputSchema: inlineSchema("ArtifactWithContent"),
+    outputSchema: createWithSharingOutputSchema({ converted: { type: "object" } }),
     annotations: mutatingArtifactAnnotations
   },
   {
@@ -679,7 +719,7 @@ const tools = [
   {
     name: "artifacty_set_sharing",
     title: "Set Artifact Sharing",
-    description: "Add or remove shares of an artifact and keep the rest. Each add entry sets that user or team to the given permission, which can lower an existing grant; without a permission, an existing share keeps its permission and a new share gets the server's default share permission. Pass replace instead of add and remove to set the complete share set, as the browser sharing form does. Requires the artifact's owner or an admin. Newly added users and team members get a shared-with-me notification.",
+    description: "Add or remove shares of an artifact and keep the rest. Each add entry sets that user or team to the given permission, which can lower an existing grant; without a permission, an existing share keeps its permission and a new share gets the server's default share permission. Pass replace instead of add and remove to set the complete share set, as the browser sharing form does. Pass makePrivate: true alone to remove every user and team share and set visibility to private in one step; share links stay valid until revoked. Requires the artifact's owner or an admin. Newly added users and team members get a shared-with-me notification.",
     inputSchema: {
       type: "object",
       properties: {
@@ -705,7 +745,8 @@ const tools = [
             teamPermissions: { type: "object", additionalProperties: { type: "string", enum: ["read", "comment", "edit"] } }
           },
           required: ["userIds", "teamIds"]
-        }
+        },
+        makePrivate: { type: "boolean", description: "true removes every user and team share and sets visibility to private. Cannot be combined with add, remove, or replace. Ask the person first." }
       },
       required: ["id"]
     },
@@ -890,7 +931,8 @@ const tools = [
           properties: {
             visibility: { type: "string", enum: VISIBILITY_VALUES },
             autoShareTeams: { type: "array", items: { type: "object", properties: { teamId: { type: "string" }, permission: { type: "string", enum: ["read", "comment", "edit"] } }, required: ["teamId", "permission"] } },
-            sharePermission: { type: "string", enum: ["read", "comment", "edit"] }
+            sharePermission: { type: "string", enum: ["read", "comment", "edit"] },
+            mcpShareConfirmation: { type: "string", enum: ["ask", "notify"], description: "What a create without autoShare does when automatic teams exist and the client cannot be asked through elicitation: ask refuses with SHARE_CONFIRMATION_REQUIRED; notify shares and returns sharingNextSteps." }
           }
         }
       },
@@ -1078,7 +1120,14 @@ export function createMcpContext(options = {}) {
     // artifacty_wait tool (a long-poll that works within one request)
     // instead. See docs/mcp-public-api.md.
     notify: options.notify || (() => {}),
-    subscriptions: options.subscriptions || new Map()
+    subscriptions: options.subscriptions || new Map(),
+    // Sends a request to the client and resolves with its result. Only the
+    // local stdio transport has one (see createClientRequester); the
+    // streamable-HTTP transport and bridge mode cannot carry
+    // server-to-client requests, so elicitation is unavailable there.
+    sendRequest: options.sendRequest,
+    clientCapabilities: options.clientCapabilities || {},
+    protocolVersion: options.protocolVersion
   };
 }
 
@@ -1133,40 +1182,108 @@ export function createRemoteMcpJsonRpcHandler(options = {}) {
 }
 
 async function runStdioServer(options = {}) {
-  const jsonRpcHandler = createStdioJsonRpcHandler(options);
+  const requester = createClientRequester(writeJsonRpcResponse);
+  const jsonRpcHandler = createStdioJsonRpcHandler({ ...options, requester });
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity
   });
 
+  // Lines are handled concurrently: a tool call that waits for the client's
+  // answer to an elicitation must not block the line that carries it.
   rl.on("line", (line) => {
     if (!line.trim()) {
       return;
     }
-    handleLine(line, jsonRpcHandler).catch((error) => {
+    handleLine(line, jsonRpcHandler, requester).catch((error) => {
       process.stderr.write(`${error.stack || error.message}\n`);
     });
   });
+  rl.on("close", () => requester.rejectAll());
 }
 
 function createStdioJsonRpcHandler(options = {}) {
   const mode = String(options.mode || process.env.ARTIFACTY_MCP_MODE || (process.env.ARTIFACTY_REMOTE ? "bridge" : "local")).toLowerCase();
   if (mode === "bridge" || mode === "remote") {
+    // Bridge mode forwards each message to a remote HTTP /mcp endpoint,
+    // which cannot send requests back, so it never elicits.
     return createRemoteMcpJsonRpcHandler(options);
   }
   return createMcpJsonRpcHandler({
     ...options,
     transport: "stdio",
-    notify: options.notify || writeJsonRpcResponse
+    notify: options.notify || writeJsonRpcResponse,
+    sendRequest: options.requester ? options.requester.request : undefined
   });
 }
 
-async function handleLine(line, jsonRpcHandler) {
+// Server-to-client JSON-RPC requests over stdio (MCP elicitation/create).
+// Their ids come from a separate space, "artifacty-1", "artifacty-2", ...,
+// so they never collide with the numeric or string ids the client uses for
+// its own requests. A response from the client is routed to the pending
+// request with the same id; a response to an unknown id is ignored. When the
+// wait ends without an answer, the server sends notifications/cancelled
+// for that id and rejects with code CLIENT_REQUEST_TIMEOUT.
+export function createClientRequester(write) {
+  let nextId = 0;
+  const pending = new Map();
+  return {
+    request(method, params, { timeoutMs = 120000 } = {}) {
+      nextId += 1;
+      const id = `artifacty-${nextId}`;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (!pending.delete(id)) return;
+          write({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "Timed out waiting for the person to answer" } });
+          reject(Object.assign(new Error(`No answer to ${method} within ${timeoutMs} ms`), { code: "CLIENT_REQUEST_TIMEOUT" }));
+        }, timeoutMs);
+        pending.set(id, { resolve, reject, timer });
+        write({ jsonrpc: "2.0", id, method, params });
+      });
+    },
+    // Returns true when the message answered a pending request.
+    handleResponse(message) {
+      const entry = pending.get(message.id);
+      if (!entry) return false;
+      pending.delete(message.id);
+      clearTimeout(entry.timer);
+      if (message.error) {
+        entry.reject(Object.assign(new Error(message.error.message || "Client error"), { code: "CLIENT_REQUEST_ERROR", jsonRpcError: message.error }));
+      } else {
+        entry.resolve(message.result);
+      }
+      return true;
+    },
+    rejectAll() {
+      for (const [id, entry] of pending) {
+        clearTimeout(entry.timer);
+        entry.reject(Object.assign(new Error("The client closed the connection"), { code: "CLIENT_CLOSED" }));
+        pending.delete(id);
+      }
+    },
+    get pendingCount() { return pending.size; }
+  };
+}
+
+// A JSON-RPC response has an id and a result or error, but no method.
+function isJsonRpcResponse(message) {
+  return Boolean(message) && typeof message === "object" && !Array.isArray(message) && message.method === undefined
+    && (message.id !== undefined && message.id !== null) && ("result" in message || "error" in message);
+}
+
+async function handleLine(line, jsonRpcHandler, requester) {
   let message;
   try {
     message = JSON.parse(line);
   } catch {
     writeJsonRpcResponse(jsonRpcError(null, -32700, "Parse error"));
+    return;
+  }
+
+  if (isJsonRpcResponse(message)) {
+    if (!requester?.handleResponse(message)) {
+      process.stderr.write(`Ignoring MCP response to unknown request id: ${JSON.stringify(message.id)}\n`);
+    }
     return;
   }
 
@@ -1190,8 +1307,11 @@ export async function handleMcpRequest(context, message) {
     const name = message.params?.clientInfo?.name;
     context.agentContext = typeof name === "string" && name.trim()
       ? { tool: name.trim().slice(0, 200), source: "mcp-client" } : undefined;
+    const capabilities = message.params?.capabilities;
+    context.clientCapabilities = capabilities && typeof capabilities === "object" && !Array.isArray(capabilities) ? capabilities : {};
+    context.protocolVersion = negotiateProtocolVersion(message.params?.protocolVersion);
     return {
-      protocolVersion: negotiateProtocolVersion(message.params?.protocolVersion),
+      protocolVersion: context.protocolVersion,
       capabilities: {
         tools: {
           listChanged: false
@@ -1209,7 +1329,7 @@ export async function handleMcpRequest(context, message) {
         title: "Artifacty",
         version: "0.4.0"
       },
-      instructions: "Use Artifacty to create, import, list, read, update, and resource-read artifacts that other agents can reuse. Before creating an artifact, call artifacty_find_related. When it returns candidates, ask the person whether to link them as references, publish the content as a new version of one with artifacty_update, or create a separate artifact; never decide for them. To organize artifacts into categories, call artifacty_category_suggest, show the suggestions to the person, and change categories with artifacty_category_apply only after they approve its dry-run plan. When creating an artifact, show the person category suggestions (artifacty_category_suggest with draft, or categorySuggestions in the create result) and pass their choice as categoryIds; use autoCategorize only when the person asked for automatic placement."
+      instructions: "Use Artifacty to create, import, list, read, update, and resource-read artifacts that other agents can reuse. Before creating an artifact, call artifacty_find_related. When it returns candidates, ask the person whether to link them as references, publish the content as a new version of one with artifacty_update, or create a separate artifact; never decide for them. To organize artifacts into categories, call artifacty_category_suggest, show the suggestions to the person, and change categories with artifacty_category_apply only after they approve its dry-run plan. When creating an artifact, show the person category suggestions (artifacty_category_suggest with draft, or categorySuggestions in the create result) and pass their choice as categoryIds; use autoCategorize only when the person asked for automatic placement. The server may share every new artifact with teams the administrator chose (artifacty_info lists them in artifactDefaults.autoShareTeams). Before creating or importing an artifact while such teams exist, ask the person whether this artifact should be shared with those teams, naming them and their permissions, unless the person already said; then pass autoShare: true or false. Tell the person which teams the result's sharing.autoShared lists. To undo sharing later, use artifacty_set_sharing."
     };
   }
 
@@ -1326,7 +1446,11 @@ async function callTool(context, name, args) {
   if (name === "artifacty_collection_create" || name === "artifacty_collection_update") {
     const content = JSON.stringify(parseCollection({ description: args.description, sections: args.sections }));
     const input = { ...args, content, format: "collection", artifactType: "collection" };
-    if (name === "artifacty_collection_create") return toolResult(await withUrls(context, await createNativeArtifact(context, input)));
+    if (name === "artifacty_collection_create") {
+      const decision = await confirmAutoShare(context, args, args.title);
+      if (decision.error) return decision.error;
+      return toolResult(withSharingDecision(await withUrls(context, await createNativeArtifact(context, applySharingDecision(input, decision))), decision));
+    }
     if (!Number.isSafeInteger(args.expectedVersion) || args.expectedVersion < 1) throw Object.assign(new Error("expectedVersion must be a positive integer"), { code: "INVALID_COLLECTION", statusCode: 400 });
     const access = await mcpAccessContext(context);
     const current = await getArtifact(context.store, requireArg(args, "id"), { access });
@@ -1350,7 +1474,9 @@ async function callTool(context, name, args) {
     // Requested categories are checked before anything is created, so a
     // typo or an inaccessible category fails the call and creates nothing.
     if (placement.categoryIds) await assertPlacementCategories(context.store, placement, { access: await mcpAccessContext(context) });
-    const artifact = await withUrls(context, await createNativeArtifact(context, { ...args, relations }));
+    const decision = await confirmAutoShare(context, args, args.title);
+    if (decision.error) return decision.error;
+    const artifact = withSharingDecision(await withUrls(context, await createNativeArtifact(context, applySharingDecision({ ...args, relations }, decision))), decision);
     // artifacty_publish is the legacy alias and keeps its original result.
     if (name === "artifacty_create" && !args.skipRelatedCheck && !relations.length) {
       const access = await mcpAccessContext(context);
@@ -1392,19 +1518,22 @@ async function callTool(context, name, args) {
 
   if (name === "artifacty_import") {
     const converted = convertAgentArtifact(args);
-    const artifact = await createArtifact(context.store, {
+    const decision = await confirmAutoShare(context, args, converted.title || args.title);
+    if (decision.error) return decision.error;
+    const artifact = await createArtifact(context.store, applySharingDecision({
       ...converted,
       provenance: args.provenance,
       agentContext: context.agentContext,
       allowSecrets: args.allowSecrets,
+      visibility: args.visibility,
       auditAction: "import",
       access: await mcpAccessContext(context),
       audit: mcpAuditContext(context)
-    });
-    return toolResult({
+    }, decision));
+    return toolResult(withSharingDecision({
       ...await withUrls(context, artifact),
       converted
-    });
+    }, decision));
   }
 
   if (name === "artifacty_get") {
@@ -1470,6 +1599,11 @@ async function callTool(context, name, args) {
     const id = requireArg(args, "id");
     const access = await mcpAccessContext(context);
     const options = { access, audit: mcpAuditContext(context) };
+    if (args.makePrivate !== undefined) {
+      if (args.makePrivate !== true) throw invalidArgument("makePrivate must be true");
+      if (args.add !== undefined || args.remove !== undefined || args.replace !== undefined) throw Object.assign(new Error("makePrivate cannot be combined with add, remove, or replace"), { code: "INVALID_INPUT", statusCode: 400 });
+      return toolResult(await makeArtifactPrivate(context.store, id, options));
+    }
     if (args.replace !== undefined) {
       const replace = args.replace;
       if (args.add !== undefined || args.remove !== undefined) throw Object.assign(new Error("Use either replace or add/remove, not both"), { code: "INVALID_INPUT", statusCode: 400 });
@@ -1945,10 +2079,134 @@ async function createNativeArtifact(context, args) {
     metadata: args.metadata || {},
     allowSecrets: args.allowSecrets,
     visibility: args.visibility,
+    autoShare: args.autoShare,
     relations: args.relations,
     access: await mcpAccessContext(context),
     audit: mcpAuditContext(context)
   });
+}
+
+// --- Share confirmation for MCP creates -------------------------------
+//
+// When the administrator shares every new artifact with some teams, an
+// agent must not share a document the person wanted private. confirmAutoShare
+// runs before anything is created and returns either { error } (a tool
+// result to return as is; nothing is created) or a decision:
+//   { autoShare, confirmation, forcePrivate?, teams }
+// `autoShare` undefined means "storage default" and only happens when no
+// automatic sharing is configured.
+//
+// Order: an explicit autoShare argument wins. Otherwise, with automatic
+// teams configured, a client that declared form elicitation is asked
+// (elicitation/create); a client without it, bridge mode, and the HTTP /mcp
+// endpoint follow the administrator's mcpShareConfirmation setting.
+async function confirmAutoShare(context, args, title) {
+  if (args.autoShare !== undefined) {
+    if (typeof args.autoShare !== "boolean") throw invalidArgument("autoShare must be true or false");
+    return { autoShare: args.autoShare, confirmation: "argument" };
+  }
+  const plan = await getAutoSharePlan(context.store);
+  if (!plan.teams.length) return { autoShare: undefined, confirmation: "none" };
+  const teamList = plan.teams.map((team) => `${team.teamName} (${team.permission})`).join(", ");
+  if (canElicitForm(context)) {
+    const answer = await elicitShareChoice(context, plan.teams, title);
+    if (answer.outcome === "accepted") return { autoShare: answer.share, confirmation: "accepted", teams: plan.teams };
+    if (answer.outcome === "declined") return { autoShare: false, confirmation: "declined", forcePrivate: true, teams: plan.teams };
+    if (answer.outcome === "cancelled") {
+      return { error: toolErrorResult(`Not created: the person cancelled the question about sharing with ${teamList}. Ask the person how to continue before trying again.`, { code: "SHARE_CONFIRMATION_CANCELLED", teams: plan.teams }) };
+    }
+    if (answer.outcome === "timeout") {
+      return { error: toolErrorResult(`Not created: the person did not answer the question about sharing with ${teamList} in time. Ask the person whether to share the artifact with these teams, then call again with autoShare: true or autoShare: false.`, { code: "SHARE_CONFIRMATION_TIMEOUT", teams: plan.teams }) };
+    }
+    if (answer.outcome === "invalid") {
+      return { error: toolErrorResult(`Not created: the client returned an answer without a true or false share value. Ask the person whether to share the artifact with ${teamList}, then call again with autoShare: true or autoShare: false.`, { code: "SHARE_CONFIRMATION_INVALID", teams: plan.teams }) };
+    }
+    // outcome "unavailable": the client rejected the request; use the setting.
+  }
+  if (plan.mcpShareConfirmation === "notify") return { autoShare: true, confirmation: "notify", teams: plan.teams };
+  return {
+    error: toolErrorResult(
+      `Not created. This server shares every new artifact with these teams: ${teamList}. Ask the person whether this artifact should be shared with them. Then call this tool again with the same arguments plus autoShare: true to share it, or autoShare: false to create it without these team shares.`,
+      { code: "SHARE_CONFIRMATION_REQUIRED", teams: plan.teams }
+    )
+  };
+}
+
+function applySharingDecision(input, decision) {
+  const next = { ...input, autoShare: decision.autoShare };
+  if (decision.forcePrivate && input.visibility === undefined) next.visibility = "private";
+  return next;
+}
+
+function withSharingDecision(result, decision) {
+  const autoShared = result.sharing?.autoShared || [];
+  const output = { ...result, sharing: { autoShared, confirmation: decision.confirmation } };
+  const list = autoShared.map((team) => `${team.teamName} (${team.permission})`).join(", ");
+  if (decision.confirmation === "notify" && autoShared.length) {
+    output.sharingNextSteps = `This artifact was shared automatically with: ${list}. Tell the person. If they did not want this, remove the shares with artifacty_set_sharing (remove.teamIds), or make the artifact private with artifacty_set_sharing makePrivate: true.`;
+  } else if (decision.confirmation === "declined") {
+    output.sharingNextSteps = `The person declined sharing, so the artifact was created without the automatic team shares${result.visibility === "private" ? " and with private visibility" : ""}. Tell the person.`;
+  }
+  return output;
+}
+
+// Form-mode elicitation: 2025-06-18 declares `elicitation: {}`; 2025-11-25
+// declares `{ form: {}, url: {} }`, where an empty object still means form.
+function canElicitForm(context) {
+  if (typeof context.sendRequest !== "function") return false;
+  const elicitation = context.clientCapabilities?.elicitation;
+  if (!elicitation || typeof elicitation !== "object" || Array.isArray(elicitation)) return false;
+  return Object.keys(elicitation).length === 0 || Boolean(elicitation.form);
+}
+
+let elicitationTimeoutOverrideMs = null;
+
+// Tests shorten the wait; ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS does the
+// same for a spawned server. The default is 120 seconds.
+export function setElicitationTimeoutMs(value) {
+  elicitationTimeoutOverrideMs = value == null ? null : Number(value);
+}
+
+function elicitationTimeoutMs() {
+  const configured = elicitationTimeoutOverrideMs ?? Number(process.env.ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS || 120000);
+  return Number.isFinite(configured) && configured > 0 ? Math.min(configured, 600000) : 120000;
+}
+
+async function shareConfirmationMessages(context) {
+  let locale = "en";
+  try { locale = (await getLanguageSettings(context.store)).defaultLocale; } catch { locale = "en"; }
+  const messages = TRANSLATIONS[locale] || TRANSLATIONS.en;
+  return (key, params = {}) => (messages[key] || TRANSLATIONS.en[key] || key).replace(/\{([a-zA-Z0-9_]+)\}/g, (_, name) => String(params[name] ?? ""));
+}
+
+async function elicitShareChoice(context, teams, title) {
+  const t = await shareConfirmationMessages(context);
+  const teamList = teams.map((team) => `${team.teamName} (${t(`sharing.permission.${team.permission}`)})`).join(", ");
+  const params = {
+    ...(context.protocolVersion === "2025-11-25" ? { mode: "form" } : {}),
+    message: t("mcp.shareConfirm.message", { title: String(title || "").slice(0, 200), teams: teamList }),
+    requestedSchema: {
+      type: "object",
+      properties: {
+        share: { type: "boolean", title: t("mcp.shareConfirm.field", { teams: teamList }), description: t("mcp.shareConfirm.fieldHelp"), default: true }
+      },
+      required: ["share"]
+    }
+  };
+  let result;
+  try {
+    result = await context.sendRequest("elicitation/create", params, { timeoutMs: elicitationTimeoutMs() });
+  } catch (error) {
+    if (error.code === "CLIENT_REQUEST_TIMEOUT") return { outcome: "timeout" };
+    if (error.code === "CLIENT_CLOSED") return { outcome: "cancelled" };
+    return { outcome: "unavailable" };
+  }
+  if (result?.action === "accept") {
+    return typeof result.content?.share === "boolean" ? { outcome: "accepted", share: result.content.share } : { outcome: "invalid" };
+  }
+  if (result?.action === "decline") return { outcome: "declined" };
+  if (result?.action === "cancel") return { outcome: "cancelled" };
+  return { outcome: "invalid" };
 }
 
 function mcpAuditContext(context) {

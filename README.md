@@ -242,6 +242,8 @@ artifacty publish --title "handoff note" --format markdown --source codex --cont
 Review the API plan."
 ```
 
+When an administrator set up automatic team sharing, `publish` and `import` share the new artifact with those teams. Add `--no-auto-share` to create it without these team shares, for example `artifacty publish --title "draft" --content "# Draft" --visibility private --no-auto-share`. The JSON output lists the applied team shares in `sharing.autoShared`.
+
 Import an artifact produced by another agent and convert it to Artifacty format:
 
 ```bash
@@ -860,6 +862,7 @@ The table lists every `ARTIFACTY_*` variable that Artifacty reads. `node src/cli
 | `ARTIFACTY_MCP_MODE` | `local` or `bridge`; `bridge` forwards stdio MCP to `ARTIFACTY_MCP_URL` | `local` |
 | `ARTIFACTY_MCP_HTTP` | Set `true` to also expose MCP over HTTP on the running server | `false` |
 | `ARTIFACTY_MCP_TIMEOUT_MS` | Bridge-mode MCP HTTP request timeout | `30000` |
+| `ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS` | How long stdio MCP waits for the person to answer the sharing question (elicitation), in milliseconds. When it expires, nothing is created | `120000` |
 | `ARTIFACTY_MCP_ALLOWED_ORIGINS` | Comma-separated browser origins, besides the server's own, that may call HTTP `/mcp`. Other `Origin` headers get `403`; agents send none | unset |
 | `ARTIFACTY_API_TOKEN` | Shared token required for HTTP API and LAN/team sharing | — |
 | `ARTIFACTY_LOCALE` | Initial UI default (`en` or `ko`) before administrator language settings are saved | `en` |

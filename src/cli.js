@@ -269,6 +269,8 @@ async function main() {
       metadata: options.metadata ? JSON.parse(options.metadata) : {},
       allowSecrets: options.allowSecrets,
       visibility: options.visibility,
+      // --no-auto-share skips the administrator's automatic team shares.
+      autoShare: options.noAutoShare ? false : undefined,
       audit: cliAuditContext()
     });
     printJson(await withUrls(store, artifact));
@@ -296,6 +298,8 @@ async function main() {
       ...converted,
       provenance: { tool: options.tool, provider: options.provider, model: options.model },
       allowSecrets: options.allowSecrets,
+      visibility: options.visibility,
+      autoShare: options.noAutoShare ? false : undefined,
       auditAction: "import",
       audit: cliAuditContext()
     });
@@ -973,7 +977,7 @@ function parseArgs(args, command) {
     }
 
     const key = arg.slice(2);
-    if (key === "allow-insecure-downgrade" || key === "check" || key === "raw" || key === "dry-run" || key === "trust" || key === "include-archived" || key === "allow-secrets" || key === "generate-token" || key === "detach" || key === "foreground" || key === "force" || key === "skip-mcp" || key === "mcp-http" || key === "no-password-reset" || key === "relations" || key === "structured" || key === "json" || key === "once" || key === "full" || key === "force-users" || key === "allow-purge" || key === "shared" || key === "embeddings") {
+    if (key === "allow-insecure-downgrade" || key === "check" || key === "raw" || key === "dry-run" || key === "trust" || key === "include-archived" || key === "allow-secrets" || key === "generate-token" || key === "detach" || key === "foreground" || key === "force" || key === "skip-mcp" || key === "mcp-http" || key === "no-password-reset" || key === "no-auto-share" || key === "relations" || key === "structured" || key === "json" || key === "once" || key === "full" || key === "force-users" || key === "allow-purge" || key === "shared" || key === "embeddings") {
       options[toCamelCase(key)] = true;
       continue;
     }
@@ -1064,8 +1068,8 @@ Usage:
   artifacty status [--home ~/.artifacty]
   artifacty stop [--home ~/.artifacty] [--timeout 30000] [--force]
   artifacty doctor [--home ~/.artifacty] [--skip-mcp] [--timeout 5000]
-  artifacty publish --title <title> (--file <path> | --content <text>) [--format html|markdown|text|json|code|svg|mermaid|react|sarif|csv|image|video|notebook|collection|explainer] [--source agent] [--tag tag] [--visibility private|team|public]
-  artifacty import --agent claude|codex|gemini|copilot|cursor|auto (--file <path> | --content <text>) [--title <title>] [--format html|markdown|text|json|code|svg|mermaid|react|sarif|csv|image|video|notebook|collection|explainer] [--tag tag]
+  artifacty publish --title <title> (--file <path> | --content <text>) [--format html|markdown|text|json|code|svg|mermaid|react|sarif|csv|image|video|notebook|collection|explainer] [--source agent] [--tag tag] [--visibility private|team|public] [--no-auto-share]
+  artifacty import --agent claude|codex|gemini|copilot|cursor|auto (--file <path> | --content <text>) [--title <title>] [--format html|markdown|text|json|code|svg|mermaid|react|sarif|csv|image|video|notebook|collection|explainer] [--tag tag] [--visibility private|team|public] [--no-auto-share]
   artifacty remote add <name> <url> [--api-token token] [--allow-insecure-downgrade]
   artifacty remote use <name>
   artifacty remote check [name]
@@ -1139,6 +1143,7 @@ Environment:
   ARTIFACTY_MCP_MODE       local or bridge. bridge forwards stdio MCP to ARTIFACTY_MCP_URL
   ARTIFACTY_MCP_HTTP       Set true to also expose MCP over HTTP on the running server
   ARTIFACTY_MCP_TIMEOUT_MS  Bridge-mode MCP HTTP request timeout in ms. Defaults to 30000
+  ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS  How long stdio MCP waits for the person to answer a sharing question, in ms. Defaults to 120000
   ARTIFACTY_MCP_ALLOWED_ORIGINS  Extra browser origins allowed to call HTTP /mcp, comma-separated
   ARTIFACTY_API_TOKEN      Required token for HTTP API and LAN mode
   ARTIFACTY_LOCALE         Default UI locale (e.g. en, ko) when a request does not specify one

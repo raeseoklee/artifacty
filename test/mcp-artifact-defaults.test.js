@@ -20,7 +20,9 @@ async function setup(prefix) {
   const adminAccess = { userId: admin.id, role: "admin", anonymous: false };
   const team = await createTeam(store, { name: "Research" }, { access: adminAccess });
   await setTeamMembers(store, team.id, [member.id], { access: adminAccess });
-  await setArtifactDefaults(store, { visibility: "private", autoShareTeams: [{ teamId: team.id, permission: "comment" }], sharePermission: "edit" }, { access: adminAccess });
+  // "notify" keeps these older tests on the create-and-share path; the share
+  // confirmation tests are in mcp-share-confirmation.test.js.
+  await setArtifactDefaults(store, { visibility: "private", autoShareTeams: [{ teamId: team.id, permission: "comment" }], sharePermission: "edit", mcpShareConfirmation: "notify" }, { access: adminAccess });
   return { home, store, admin, member, team };
 }
 
@@ -73,7 +75,7 @@ test("spawned MCP artifacty_create without visibility gets the configured defaul
     const explicit = await client.request("tools/call", { name: "artifacty_create", arguments: { title: "Open notes", content: "x", format: "text", visibility: "team" } });
     assert.equal(explicit.structuredContent.visibility, "team");
     const info = await client.request("tools/call", { name: "artifacty_info", arguments: {} });
-    assert.deepEqual(info.structuredContent.artifactDefaults, { visibility: "private", autoShareTeams: [{ teamId: team.id, permission: "comment" }], sharePermission: "edit" });
+    assert.deepEqual(info.structuredContent.artifactDefaults, { visibility: "private", autoShareTeams: [{ teamId: team.id, permission: "comment" }], sharePermission: "edit", mcpShareConfirmation: "notify" });
   } finally {
     child.kill();
     await new Promise((resolve) => child.once("exit", resolve));

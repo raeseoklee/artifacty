@@ -52,24 +52,28 @@ test("admin access page shows the defaults section and saves it with the locale 
   const fields = new URLSearchParams([["visibility", "private"], ["sharePermission", "comment"],
     ["autoShareTeamId", research.id], ["autoSharePermission", "edit"],
     ["autoShareTeamId", ""], ["autoSharePermission", "read"],
-    ["autoShareTeamId", design.id], ["autoSharePermission", "read"], ["lang", "ko"]]);
+    ["autoShareTeamId", design.id], ["autoSharePermission", "read"], ["mcpShareConfirmation", "notify"], ["lang", "ko"]]);
   const saved = await form("/admin/access/artifact-defaults", fields);
   assert.equal(saved.status, 303);
   assert.equal(saved.headers.get("location"), "/admin/access?saved=artifact-defaults&lang=ko#artifact-defaults");
   assert.deepEqual(await getArtifactDefaults(app.store), {
     visibility: "private", sharePermission: "comment",
-    autoShareTeams: [{ teamId: research.id, permission: "edit" }, { teamId: design.id, permission: "read" }]
+    autoShareTeams: [{ teamId: research.id, permission: "edit" }, { teamId: design.id, permission: "read" }],
+    mcpShareConfirmation: "notify"
   });
   const after = await request("/admin/access?saved=artifact-defaults&lang=ko", { headers: { cookie } });
   assert.match(after.body, /새 아티팩트 기본값/);
   assert.match(after.body, /기본값을 저장했습니다\./);
   assert.equal(selectedOption(after.body, "visibility"), "private");
   assert.equal(selectedOption(after.body, "sharePermission"), "comment");
+  assert.match(after.body, /MCP 공유 전 확인/);
+  assert.match(after.body, /name="mcpShareConfirmation" value="notify" checked/);
+  assert.doesNotMatch(after.body, /name="mcpShareConfirmation" value="ask" checked/);
   assert.match(after.body, new RegExp(`<option value="${research.id}" selected>Research Lab</option>`));
 
   // Clearing every row removes automatic sharing.
-  await form("/admin/access/artifact-defaults", { visibility: "team", sharePermission: "read", autoShareTeamId: "", autoSharePermission: "read" });
-  assert.deepEqual(await getArtifactDefaults(app.store), { visibility: "team", autoShareTeams: [], sharePermission: "read" });
+  await form("/admin/access/artifact-defaults", { visibility: "team", sharePermission: "read", autoShareTeamId: "", autoSharePermission: "read", mcpShareConfirmation: "ask" });
+  assert.deepEqual(await getArtifactDefaults(app.store), { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" });
   const invalid = await form("/admin/access/artifact-defaults", { visibility: "everyone", sharePermission: "read" }, { accept: "application/json" });
   assert.equal(invalid.status, 400);
   assert.equal((await getArtifactDefaults(app.store)).visibility, "team");
@@ -87,7 +91,7 @@ test("only same-origin administrators can change the defaults", async (t) => {
   for (const origin of ["https://evil.example", "null"]) {
     assert.equal((await form("/admin/access/artifact-defaults", { visibility: "private", sharePermission: "read" }, { origin })).status, 403);
   }
-  assert.deepEqual(await getArtifactDefaults(app.store), { visibility: "team", autoShareTeams: [], sharePermission: "read" });
+  assert.deepEqual(await getArtifactDefaults(app.store), { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" });
 });
 
 test("an empty team list shows a link to the Teams section", async (t) => {

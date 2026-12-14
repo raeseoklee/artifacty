@@ -6,7 +6,7 @@ import { parseCollection, resolveCollection, collectionContentForReader } from "
 import { importMermaidFlowchart } from "./lib/flowchart-import.js";
 import { createExplainerDraft } from "./lib/explainers.js";
 import { createSourceExplainer, explainerSourceVersion } from "./lib/explainer-service.js";
-import { getArtifactDefaults, getArtifactDefaultsState, setArtifactDefaults } from "./lib/artifact-defaults.js";
+import { getArtifactDefaults, getArtifactDefaultsState, getAutoSharePlan, setArtifactDefaults } from "./lib/artifact-defaults.js";
 import { runWithRequestContext } from "./lib/request-context.js";
 import { trustedProxyNetworks, clientAddress } from "./lib/trusted-proxies.js";
 import http from "node:http";
@@ -52,6 +52,7 @@ import {
   markAllNotificationsRead,
   setArtifactSharing,
   mergeArtifactSharing,
+  makeArtifactPrivate,
   getSessionUser,
   getWebhook,
   importUsersFromCsv,
@@ -1017,7 +1018,13 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       await enforceRateLimit({ store, host, request, bucket: "write" });
       const body = await readFormBody(request);
       const options = { access, audit: browserAudit };
-      if (sharingMatch[2] === "sharing") {
+      if (sharingMatch[2] === "sharing" && body.makePrivate !== undefined) {
+        // The Make private form needs its confirmation checkbox.
+        if (body.makePrivate !== "true" || body.confirmMakePrivate !== "true") {
+          throw Object.assign(new Error("Confirm that you want to make this artifact private"), { statusCode: 400, code: "INVALID_INPUT" });
+        }
+        await makeArtifactPrivate(store, sharingMatch[1], options);
+      } else if (sharingMatch[2] === "sharing") {
         // The form renders a permission select on every row, so unchecked
         // people and teams submit one too. Keep only the selected rows.
         const userIds = body.userIds || [];
@@ -1679,12 +1686,14 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   if (method === "GET" && pathname === "/collections/new") {
     const candidates = await listArtifacts(store, { access: accessContext(request, currentUser), limit: 200 });
     const { visibility: defaultVisibility } = await getArtifactDefaults(store);
-    return sendHtml(response, renderCollectionFormPage({ baseUrl, authToken, user: currentUser, candidates, locale, currentPath, defaultVisibility }), 200, headOnly);
+    const { teams: autoShareTeams } = await getAutoSharePlan(store);
+    return sendHtml(response, renderCollectionFormPage({ baseUrl, authToken, user: currentUser, candidates, locale, currentPath, defaultVisibility, autoShareTeams }), 200, headOnly);
   }
 
   if (method === "GET" && pathname === "/new") {
     const { visibility: defaultVisibility } = await getArtifactDefaults(store);
-    return sendHtml(response, renderNewArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility }), 200, headOnly);
+    const { teams: autoShareTeams } = await getAutoSharePlan(store);
+    return sendHtml(response, renderNewArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility, autoShareTeams }), 200, headOnly);
   }
 
   if (method === "POST" && pathname === "/new") {
@@ -1703,6 +1712,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       provenance: { tool: "artifacty" },
       tags: splitTags(body.tags),
       visibility: body.visibility || undefined,
+      autoShare: autoShareFromForm(body),
       metadata: {
         createdVia: "artifacty-web"
       },
@@ -1713,7 +1723,8 @@ async function handleScopedRequest({ request, response, store, host, port, secur
 
   if (method === "GET" && pathname === "/import") {
     const { visibility: defaultVisibility } = await getArtifactDefaults(store);
-    return sendHtml(response, renderImportArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility }), 200, headOnly);
+    const { teams: autoShareTeams } = await getAutoSharePlan(store);
+    return sendHtml(response, renderImportArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility, autoShareTeams }), 200, headOnly);
   }
 
   if (method === "POST" && pathname === "/import") {
@@ -1736,6 +1747,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       access: accessContext(request, currentUser),
       ...converted,
       visibility: body.visibility || undefined,
+      autoShare: autoShareFromForm(body),
       auditAction: "import",
       audit: auditContext(request, "web")
     });
@@ -1967,6 +1979,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       access: accessContext(request, currentUser),
       ...pickCreateArtifactInput(converted),
       provenance: body.provenance,
+      autoShare: body.autoShare,
       auditAction: "import",
       audit: auditContext(request, "http-api")
     });
@@ -2240,6 +2253,12 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     await enforceRateLimit({ store, host, request, bucket: "write" });
     const body = await readJsonBody(request);
     const options = { access, audit: auditContext(request, "http-api") };
+    if (method === "PATCH" && body && typeof body === "object" && !Array.isArray(body) && Object.hasOwn(body, "makePrivate")) {
+      if (body.makePrivate !== true || Object.keys(body).length !== 1) {
+        throw Object.assign(new Error("makePrivate must be true and cannot be combined with add or remove"), { statusCode: 400, code: "INVALID_INPUT" });
+      }
+      return sendJson(response, await makeArtifactPrivate(store, id, options));
+    }
     if (method === "PATCH") return sendJson(response, await mergeArtifactSharing(store, id, body, options));
     if (!body || typeof body !== "object" || Array.isArray(body)
       || Object.keys(body).some((key) => !["userIds", "teamIds", "userPermissions", "teamPermissions"].includes(key))
@@ -2646,8 +2665,18 @@ function artifactDefaultsFromForm(body) {
     visibility: body.visibility,
     sharePermission: body.sharePermission,
     autoShareTeams: teamIds.map((teamId, index) => ({ teamId, permission: permissions[index] || body.sharePermission }))
-      .filter((entry) => entry.teamId)
+      .filter((entry) => entry.teamId),
+    ...(body.mcpShareConfirmation !== undefined ? { mcpShareConfirmation: body.mcpShareConfirmation } : {})
   };
+}
+
+// The new, import, and collection forms render the automatic-sharing
+// checkbox with a hidden `autoShareChoice` marker. An unchecked checkbox
+// submits nothing, so the marker tells "unchecked" apart from a form that
+// had no checkbox (no automatic sharing configured, or an older page).
+function autoShareFromForm(body) {
+  if (body.autoShareChoice === undefined) return undefined;
+  return body.autoShare === "true" || body.autoShare === "on";
 }
 
 export async function readFormBody(request, limitBytes = MAX_ARTIFACT_BYTES + 1024) {
@@ -3436,6 +3465,7 @@ const CREATE_ARTIFACT_FIELDS = [
   "metadata",
   "allowSecrets",
   "visibility",
+  "autoShare",
   "relations"
 ];
 
