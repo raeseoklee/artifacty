@@ -42,8 +42,8 @@ function query(store, sql, ...params) {
 
 test("built-in defaults apply without persisting a value", async (t) => {
   const store = await fixture(t);
-  assert.deepEqual(await getArtifactDefaults(store), { visibility: "team", autoShareTeams: [], sharePermission: "read" });
-  assert.deepEqual(await getArtifactDefaultsState(store), { defaults: { visibility: "team", autoShareTeams: [], sharePermission: "read" }, corrupt: false });
+  assert.deepEqual(await getArtifactDefaults(store), { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" });
+  assert.deepEqual(await getArtifactDefaultsState(store), { defaults: { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" }, corrupt: false });
   assert.equal(query(store, "SELECT value FROM meta WHERE key = 'artifact_defaults'").length, 0);
   assert.equal((await createArtifact(store, { title: "Plain", content: "hello" })).visibility, "team");
 });
@@ -53,7 +53,7 @@ test("saving validates input, de-duplicates teams, and audits each change once",
   const { adminAccess, memberAccess, research, design } = await people(store);
   const invalid = [null, [], "team", { unknown: true }, { visibility: "everyone" }, { sharePermission: "admin" },
     { autoShareTeams: "x" }, { autoShareTeams: [{ teamId: research.id }] }, { autoShareTeams: [{ teamId: "", permission: "read" }] },
-    { autoShareTeams: [{ teamId: research.id, permission: "read", extra: 1 }] }];
+    { autoShareTeams: [{ teamId: research.id, permission: "read", extra: 1 }] }, { mcpShareConfirmation: "never" }, { mcpShareConfirmation: true }];
   for (const input of invalid) {
     await assert.rejects(setArtifactDefaults(store, input, { access: adminAccess }), { code: "INVALID_INPUT", statusCode: 400 });
   }
@@ -61,13 +61,13 @@ test("saving validates input, de-duplicates teams, and audits each change once",
   const many = Array.from({ length: 11 }, (_, index) => ({ teamId: `team-${index}`, permission: "read" }));
   await assert.rejects(setArtifactDefaults(store, { autoShareTeams: many }, { access: adminAccess }), { code: "INVALID_INPUT", message: /at most 10/ });
   await assert.rejects(setArtifactDefaults(store, { visibility: "private" }, { access: memberAccess }), { statusCode: 403 });
-  assert.deepEqual(await getArtifactDefaults(store), { visibility: "team", autoShareTeams: [], sharePermission: "read" });
+  assert.deepEqual(await getArtifactDefaults(store), { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" });
 
   const saved = await setArtifactDefaults(store, {
     visibility: " PRIVATE ", sharePermission: "comment",
     autoShareTeams: [{ teamId: research.id, permission: "read" }, { teamId: design.id, permission: "comment" }, { teamId: research.id, permission: "edit" }]
   }, { access: adminAccess, audit: { actor: "admin@example.test", surface: "test" } });
-  assert.deepEqual(saved, { visibility: "private", autoShareTeams: [{ teamId: research.id, permission: "edit" }, { teamId: design.id, permission: "comment" }], sharePermission: "comment" });
+  assert.deepEqual(saved, { visibility: "private", autoShareTeams: [{ teamId: research.id, permission: "edit" }, { teamId: design.id, permission: "comment" }], sharePermission: "comment", mcpShareConfirmation: "ask" });
   assert.deepEqual(await getArtifactDefaults(store), saved);
   // Fields left out keep their current value; saving the same value is not a change.
   assert.deepEqual(await setArtifactDefaults(store, { sharePermission: "comment" }, { access: adminAccess }), saved);
@@ -76,7 +76,7 @@ test("saving validates input, de-duplicates teams, and audits each change once",
   assert.equal(audits.length, 2);
   assert.equal(audits[0].actor, "admin@example.test");
   const first = JSON.parse(audits[0].metadata_json);
-  assert.deepEqual(first.previous, { visibility: "team", autoShareTeams: [], sharePermission: "read" });
+  assert.deepEqual(first.previous, { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" });
   assert.deepEqual(first.next, saved);
   // Trusted local callers (no access context) may also save, as with other admin settings.
   assert.equal((await setArtifactDefaults(store, { visibility: "team" })).visibility, "team");
@@ -85,10 +85,10 @@ test("saving validates input, de-duplicates teams, and audits each change once",
 test("a corrupt stored value never blocks creation and can be repaired", async (t) => {
   const store = await fixture(t);
   const { adminAccess } = await people(store);
-  for (const value of ["not json", '{"visibility":"everyone"}', '{"autoShareTeams":[{"teamId":"x"}]}', "[]"]) {
+  for (const value of ["not json", '{"visibility":"everyone"}', '{"autoShareTeams":[{"teamId":"x"}]}', "[]", '{"mcpShareConfirmation":"silent"}']) {
     const db = openDatabase(store);
     try { db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('artifact_defaults', ?)").run(value); } finally { db.close(); }
-    assert.deepEqual(await getArtifactDefaultsState(store), { defaults: { visibility: "team", autoShareTeams: [], sharePermission: "read" }, corrupt: true });
+    assert.deepEqual(await getArtifactDefaultsState(store), { defaults: { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" }, corrupt: true });
     const created = await createArtifact(store, { title: `After ${value}`, content: "still works", access: adminAccess });
     assert.equal(created.visibility, "team");
   }
@@ -207,4 +207,23 @@ test("CLI publish and import without --visibility use the defaults and auto-shar
   for (const artifact of [published, imported, explicit]) {
     assert.deepEqual(query(store, "SELECT team_id FROM artifact_shares WHERE artifact_id = ?", artifact.id).map((row) => row.team_id), [research.id]);
   }
+});
+
+test("the MCP share confirmation setting round-trips, keeps other fields, and is audited", async (t) => {
+  const store = await fixture(t);
+  const { adminAccess, research } = await people(store);
+  await setArtifactDefaults(store, { autoShareTeams: [{ teamId: research.id, permission: "read" }] }, { access: adminAccess });
+  const saved = await setArtifactDefaults(store, { mcpShareConfirmation: " Notify " }, { access: adminAccess });
+  assert.equal(saved.mcpShareConfirmation, "notify");
+  assert.deepEqual(saved.autoShareTeams, [{ teamId: research.id, permission: "read" }]);
+  assert.equal((await getArtifactDefaults(store)).mcpShareConfirmation, "notify");
+  // Saving another field keeps the setting.
+  assert.equal((await setArtifactDefaults(store, { sharePermission: "edit" }, { access: adminAccess })).mcpShareConfirmation, "notify");
+  const audits = query(store, "SELECT metadata_json FROM audit_log WHERE action = 'artifact-defaults-change' ORDER BY created_at");
+  assert.equal(JSON.parse(audits[1].metadata_json).previous.mcpShareConfirmation, "ask");
+  assert.equal(JSON.parse(audits[1].metadata_json).next.mcpShareConfirmation, "notify");
+  // A stored value without the field (saved by 0.27.0) reads as "ask".
+  const db = openDatabase(store);
+  try { db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('artifact_defaults', ?)").run(JSON.stringify({ visibility: "team", autoShareTeams: [], sharePermission: "read" })); } finally { db.close(); }
+  assert.deepEqual(await getArtifactDefaultsState(store), { defaults: { visibility: "team", autoShareTeams: [], sharePermission: "read", mcpShareConfirmation: "ask" }, corrupt: false });
 });

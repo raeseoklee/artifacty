@@ -16,6 +16,8 @@ Artifacty의 MCP 서버는 에이전트 간 연동을 위한 기본 인터페이
 - `resources`: 정적·동적 읽기 전용 아티팩트 리소스입니다. `subscribe: true`와 `listChanged: true`를 포함합니다.
 - `prompts`: 재사용할 수 있는 작업 흐름 프롬프트 템플릿입니다.
 
+서버는 `initialize`에서 클라이언트의 `elicitation` 기능을 확인합니다. 로컬 stdio에서는 새 아티팩트에 관리자의 팀 자동 공유를 적용할지 사용자에게 물을 때만 폼 elicitation을 사용합니다. 자세한 내용은 [팀 자동 공유와 확인](#팀-자동-공유와-확인)을 참조하세요.
+
 ## 공개 범위와 접근 제어
 
 관리자는 `/admin/access`에서 사이트 전체 접근 모드를 `public` 또는 `private`으로 선택할 수 있습니다. 공개 모드에서는 아래의 공개 범위 규칙을 유지합니다. 비공개 모드에서는 아티팩트의 공개 범위와 관계없이 개인 사용자 식별 정보가 필요합니다. 아티팩트를 읽을 수 있는 사람은 소유자, 관리자, 명시적으로 공유받은 사용자 또는 팀 구성원으로 제한합니다. 공유받은 사용자는 읽기, 댓글, 편집 권한 중 하나를 가집니다. 사용자에게 직접 부여된 권한과 팀을 통해 부여된 권한 중 가장 높은 권한을 적용합니다.
@@ -35,21 +37,21 @@ Artifacty의 MCP 서버는 에이전트 간 연동을 위한 기본 인터페이
 안정적으로 유지하는 도구 이름은 다음과 같습니다.
 
 - `artifacty_find_related`: 읽기 전용입니다. 아티팩트를 만들기 전에, 호출한 사용자의 아티팩트 중 관련 있을 수 있는 것을 찾습니다. `title`과 선택적인 `content`, `tags`, `limit`(1~10, 기본 5)를 받습니다. 각 후보에는 `score`, 일치한 신호(`matched`: `title`, `tags`, `semantic`), `likelySameDocument`가 들어 있습니다. 결과의 `nextSteps`는 에이전트에게 세 가지 중 무엇을 할지 사람에게 물으라고 안내합니다. 후보를 참조로 연결하기, `artifacty_update`로 후보의 새 버전으로 올리기, 별도 아티팩트로 만들기입니다. 서버의 `initialize` 안내문은 `artifacty_create` 전에 이 도구를 호출하라고 요청합니다.
-- `artifacty_create`: 네이티브 Artifacty 아티팩트를 생성합니다. 선택적인 `relations` 배열(`[{ toId, relation }]`)로 같은 호출에서 새 아티팩트를 다른 아티팩트와 연결할 수 있습니다. 선택적인 `visibility`도 받습니다. 값은 `"private"`, `"team"`, `"public"` 중 하나입니다. `visibility`를 생략하면 관리자가 정한 새 아티팩트 기본 공개 범위가 적용되며, 따로 설정하지 않았다면 `"team"`입니다. 서버는 관리자가 자동 공유로 지정한 팀에도 새 아티팩트를 공유하며, 이 공유는 알림을 보내지 않습니다. `artifacty_publish`, `artifacty_import`, `artifacty_collection_create`에도 같은 기본값이 적용됩니다.
+- `artifacty_create`: 네이티브 Artifacty 아티팩트를 생성합니다. 선택적인 `relations` 배열(`[{ toId, relation }]`)로 같은 호출에서 새 아티팩트를 다른 아티팩트와 연결할 수 있습니다. 선택적인 `visibility`도 받습니다. 값은 `"private"`, `"team"`, `"public"` 중 하나입니다. `visibility`를 생략하면 관리자가 정한 새 아티팩트 기본 공개 범위가 적용되며, 따로 설정하지 않았다면 `"team"`입니다. 관리자가 자동 공유할 팀을 지정했다면, 불리언 값 `autoShare`로 새 아티팩트를 그 팀들과 공유할지 정합니다. 자세한 내용은 [팀 자동 공유와 확인](#팀-자동-공유와-확인)을 참조하세요. 이 공유는 알림을 보내지 않습니다. `artifacty_publish`, `artifacty_import`, `artifacty_collection_create`에도 같은 기본값과 `autoShare`가 적용됩니다.
   - `references`에는 아티팩트 ID를 최대 20개까지 넣을 수 있으며, 각각에 `references` 관계를 추가합니다. 호출에서 아무것도 연결하지 않았고 `skipRelatedCheck`가 `true`가 아니면, 결과에 `relatedCandidates`와 `relatedNextSteps`도 담습니다. 따라서 `artifacty_find_related`를 건너뛴 에이전트도 사람에게 물을 수 있습니다. `artifacty_publish`는 원래 결과를 그대로 유지합니다.
   - `categoryIds`에는 사람이 고른 개인 또는 팀 카테고리 ID를 최대 20개까지 넣을 수 있습니다. 서버는 아티팩트를 만들기 전에 모든 ID를 확인합니다. 알 수 없는 ID이거나 호출한 사용자가 쓸 수 없는 카테고리라면 `CATEGORY_NOT_FOUND`(익명 호출이면 `forbidden`)를 반환하고 아무것도 만들지 않습니다. 확인을 통과하면 서버는 아티팩트를 만든 뒤 모든 카테고리에 한 번에 추가하며, 이 추가는 전부 적용되거나 전혀 적용되지 않습니다. 아티팩트를 만든 뒤에 추가가 실패하면 아티팩트는 그대로 남고, 도구 오류 대신 결과의 `categories.error`로 실패를 알립니다.
   - `autoCategorize`(기본값 `false`)는 서버에 카테고리 배치를 맡깁니다. 에이전트는 사람이 자동 배치를 요청했을 때만 이 값을 설정해야 합니다. 서버는 `artifacty_category_suggest`가 초안(draft)을 평가하는 방식으로 새 아티팩트를 호출한 사용자의 카테고리와 비교합니다. 다음 조건을 모두 만족할 때만 1순위 후보에 추가합니다. `noGoodMatch`가 `false`이고, 점수가 0.25 이상이며, 2순위 후보보다 0.15 이상 높아야 합니다. `categoryIds`도 함께 전달하면 `autoCategorize`는 무시하고 명시한 카테고리를 따릅니다.
   - `categoryIds`나 `autoCategorize`를 전달하면 결과에 `categories: { applied, auto, reason, error? }`가 들어 있습니다. `applied`의 각 항목에는 `categoryId`, `path`, `scope`, `teamName`, `score`가 있으며, `categoryIds`로 지정한 카테고리의 `score`는 `null`입니다. `auto`는 서버가 카테고리를 골랐을 때만 `true`입니다. `reason`은 결정 이유를 설명하고, 배치에 실패하면 `error`(`{ code, message }`)가 표시됩니다.
   - 아무 카테고리에도 배치하지 않았고 호출한 사용자가 카테고리를 하나 이상 가진 로그인 계정이면, 결과에 `categorySuggestions`(`artifacty_category_suggest` 후보와 같은 형태의 후보 최대 3개)와 `categoryNextSteps`도 담습니다. `categoryNextSteps`는 에이전트에게 다음과 같이 안내합니다. 제안을 사람에게 보여 주고 어느 카테고리를 쓸지 묻고, 사람이 고른 뒤에만 `artifacty_category_set_membership`을 호출합니다. 팀 카테고리는 팀 전체에 보인다는 점을 알리고, `autoCategorize`는 요청이 있을 때만 사용합니다. 익명 호출이나 카테고리가 없는 계정에는 두 필드 모두 없습니다. 카테고리가 없는 계정이면 서버는 임베딩 제공자를 호출하지 않으며, 임베딩을 껐다면 제목과 태그의 겹침만으로 제안합니다.
-- `artifacty_publish`: 이전 버전과의 호환성을 위한 `artifacty_create`의 별칭입니다. `categoryIds`와 `autoCategorize`를 받고 `categories`, `categorySuggestions`, `categoryNextSteps`도 같은 방식으로 반환하지만, `relatedCandidates`는 담지 않습니다.
-- `artifacty_import`: 외부 Claude, Codex, Gemini, Copilot, Cursor, Artifacty 또는 일반 payload를 변환합니다.
+- `artifacty_publish`: 이전 버전과의 호환성을 위한 `artifacty_create`의 별칭입니다. `categoryIds`, `autoCategorize`, `autoShare`를 받고 `categories`, `categorySuggestions`, `categoryNextSteps`, `sharing`도 같은 방식으로 반환하지만, `relatedCandidates`는 담지 않습니다.
+- `artifacty_import`: 외부 Claude, Codex, Gemini, Copilot, Cursor, Artifacty 또는 일반 payload를 변환합니다. `visibility`와 `autoShare`도 받으며 `sharing`을 반환합니다.
 - `artifacty_list`: `query`, `tag`, `sourceAgent`, `artifactType`, `publisher`, `createdAfter`, `createdBefore`, `reviewStatus`, `relatedTo`, `relation`, `mode`, `includeArchived`, `view`, `limit`, `offset`으로 아티팩트 목록을 조회합니다. `relatedTo`는 지정한 아티팩트 ID와 어느 방향으로든 관련된 아티팩트로 결과를 제한하며, `relation`은 지정한 관계 이름으로 추가 제한합니다. `publisher`는 `publisherId`, `publisherUserId`, `ownerUserId`와 일치하는 항목을 찾습니다. `createdAfter`/`createdBefore`는 ISO 날짜 또는 날짜·시간을 받습니다. 파싱할 수 없으면 `isError: true` 결과와 `structuredContent.code === "invalid_filter"`를 반환합니다. `view`는 ID 또는 이름으로 저장된 뷰를 지정합니다([영문 로드맵 8절](../roadmap-design.md#8-dashboard-filters-and-saved-views) 참조). 먼저 해당 뷰의 필터를 적용한 다음, `view`와 함께 전달된 다른 인수로 해당 필터만 덮어씁니다. `mode`는 `"keyword"`, `"semantic"`, `"hybrid"` 중 하나입니다([영문 로드맵 6절](../roadmap-design.md#6-semantic-search) 참조). `query`를 지정하면 `hybrid`가 기본값이며, 다른 제공자를 선택하지 않으면 기본 포함 ONNX 모델을 사용합니다([임베딩 안내](embeddings.md) 참조). 임베딩을 끄거나 사용할 수 없으면 `semantic`/`hybrid`는 별도 오류 없이 `keyword`로 대체되며, 응답의 `search.fallback`은 `true`가 됩니다. 응답에는 `search.mode`가 포함됩니다. `semantic`/`hybrid` 결과에는 아티팩트별 `searchScore`도 포함됩니다.
 - `artifacty_get`: `id`와 선택적인 `version`으로 아티팩트 하나를 읽습니다. 응답에는 `relations: { outgoing, incoming }`이 포함됩니다. 각 항목에는 관련 아티팩트의 요약이 들어가며, 대상이 더 이상 없으면 `missing: true`를 포함합니다. `includeComments: true`를 전달하면 요청한 버전의 열린 댓글, 즉 미해결 상태이면서 삭제되지 않은 댓글을 `comments`로 함께 반환합니다. 기본적으로 댓글은 포함하지 않습니다.
 - `artifacty_update`: 변경 불가능한 버전을 추가합니다. 선택적인 `expectedVersion`을 받으며, 여기에 `artifacty_get`이 반환한 `latestVersion`을 전달합니다. 그 사이 아티팩트가 다른 `latestVersion`으로 바뀌었다면 새 버전을 생성하지 않습니다. 대신 `isError: true` 도구 결과에 `structuredContent.code === "version_conflict"`와 `structuredContent.latestVersion`을 포함합니다. 이를 통해 동시에 이루어진 다른 변경 사항이 알림 없이 덮어써지는 일을 방지합니다. 에이전트는 수정할 때 마지막 `artifacty_get`의 `latestVersion`을 `expectedVersion`으로 전달하는 것이 좋습니다. `artifacty_create`와 같은 선택적 `relations` 배열도 받습니다. 수정해도 공개 범위는 바뀌지 않으며, `visibility` 인자는 무시됩니다. 공개 범위를 바꾸려면 `artifacty_set_visibility`를 사용하세요.
 - `artifacty_archive` / `artifacty_restore`: 아카이브 상태를 전환합니다. 사용자 계정이 하나라도 있으면 아티팩트 소유자 또는 관리자여야 합니다.
 - `artifacty_set_visibility`: `id`의 `visibility`를 `"private"`, `"team"`, `"public"` 중 하나로 변경합니다. 사용자 계정이 하나라도 있으면 아티팩트 소유자 또는 관리자여야 합니다.
 - `artifacty_get_sharing`: 읽기 전용입니다. `id`의 `{ userIds, teamIds, userPermissions, teamPermissions }`를 반환합니다. 아티팩트 소유자 또는 관리자여야 하며, 다른 호출자는 `isError: true` 결과를 받습니다.
-- `artifacty_set_sharing`: 쓰기 도구입니다. `id`의 공유 설정을 바꾸고 바뀐 공유 대상을 반환합니다. 기본 동작은 병합입니다. `add.users`와 `add.teams`에는 `[{ id, permission? }]`을, `remove.userIds`와 `remove.teamIds`에는 ID 배열을 넘깁니다. `add` 항목은 해당 사용자나 팀의 권한을 지정한 값으로 설정하며, 기존 권한보다 낮아지는 경우에도 그대로 적용합니다. 어떤 권한을 줄지는 호출자가 정합니다. 권한을 생략하면 이미 공유된 대상은 기존 권한을 유지하고, 새 대상에는 관리자가 정한 기본 공유 권한이 적용됩니다. 따로 설정하지 않았다면 `"read"`입니다. 브라우저 양식처럼 공유 대상 전체를 지정하려면 `add`와 `remove` 대신 `replace: { userIds, teamIds, userPermissions?, teamPermissions? }`를 넘기세요. 아티팩트 소유자 또는 관리자여야 하며, 잘못된 입력이나 거부된 호출은 `isError: true`를 반환합니다. 새로 추가된 사용자와 새로 추가된 팀의 구성원은 공유 알림을 받습니다. 프라이빗 서버 모드에서는 공유 설정이, 퍼블릭 모드에서는 공개 범위가 접근을 결정합니다.
+- `artifacty_set_sharing`: 쓰기 도구입니다. `id`의 공유 설정을 바꾸고 바뀐 공유 대상을 반환합니다. 기본 동작은 병합입니다. `add.users`와 `add.teams`에는 `[{ id, permission? }]`을, `remove.userIds`와 `remove.teamIds`에는 ID 배열을 넘깁니다. `add` 항목은 해당 사용자나 팀의 권한을 지정한 값으로 설정하며, 기존 권한보다 낮아지는 경우에도 그대로 적용합니다. 어떤 권한을 줄지는 호출자가 정합니다. 권한을 생략하면 이미 공유된 대상은 기존 권한을 유지하고, 새 대상에는 관리자가 정한 기본 공유 권한이 적용됩니다. 따로 설정하지 않았다면 `"read"`입니다. 브라우저 양식처럼 공유 대상 전체를 지정하려면 `add`와 `remove` 대신 `replace: { userIds, teamIds, userPermissions?, teamPermissions? }`를 넘기세요. `makePrivate: true`만 넘기면 모든 사용자·팀 공유를 제거하고 공개 범위를 `"private"`으로 바꿉니다. 이 변경은 하나의 트랜잭션으로 처리하며 `artifact-make-private` 감사 기록을 하나 남깁니다. 이때 결과에는 `visibility`, `previousVisibility`, `removed: { userIds, teamIds }`도 들어 있습니다. 공유 링크는 소유자나 관리자가 폐기할 때까지 계속 유효합니다. `makePrivate`는 `add`, `remove`, `replace`와 함께 쓸 수 없습니다. 아티팩트 소유자 또는 관리자여야 하며, 잘못된 입력이나 거부된 호출은 `isError: true`를 반환합니다. 새로 추가된 사용자와 새로 추가된 팀의 구성원은 공유 알림을 받습니다. 프라이빗 서버 모드에서는 공유 설정이, 퍼블릭 모드에서는 공개 범위가 접근을 결정합니다.
 - `artifacty_link`: 한 아티팩트(`id`)에서 다른 아티팩트(`toId`)로 유형과 방향이 있는 관계를 만듭니다. `relation` 이름은 `derived-from`, `supersedes`, `reviews`, `references`, `part-of` 중 하나입니다.
 - `artifacty_unlink`: 동일한 `id`, `toId`, `relation`을 지정해 기존 관계를 제거합니다.
 - `artifacty_comment`: 아티팩트(`id`)에 댓글이나 답글을 추가합니다. `body`는 Markdown이며 최대 16 KB입니다. 선택적으로 `version`(기본값은 최신 버전), `anchor`(형식별 렌더링 힌트로, 예를 들어 `{ line: 42 }`이며 콘텐츠와 일치하는지 검증하지 않음), `parentId`를 받습니다. 답글은 최상위 댓글에만 달 수 있습니다. 스레드 깊이는 한 단계이므로 대상 댓글이 답글이어서는 안 됩니다.
@@ -57,8 +59,43 @@ Artifacty의 MCP 서버는 에이전트 간 연동을 위한 기본 인터페이
 - `artifacty_set_review_status`: 아티팩트(`id`)의 `status`를 `none`, `pending`, `changes-requested`, `approved` 중 하나로 설정합니다. 사용자 계정이 하나라도 있으면 아티팩트 소유자 또는 관리자여야 합니다. `approved` 이후 새 버전이 추가되면 자동으로 `pending`으로 되돌리고, 해당 수정의 감사 메타데이터에 기록합니다.
 - `artifacty_diff`: `id`와 선택적인 `from`/`to`로 아티팩트의 두 버전을 비교합니다. 기본값은 `to` = 최신 버전, `from` = `to - 1`입니다. `view`는 `structured` 또는 `lines`입니다. JSON 계열 형식인 `json`, `sarif`, `csv`, `notebook`, `bundle`에서는 `structured`가 기본값이고, 그 외에는 `lines`가 기본값입니다. `content[].text`에 간결한 unified diff 텍스트를 반환하고, `structuredContent`에 구조화된 diff를 반환합니다. 구조화된 결과에는 JSON 경로 항목, CSV 행·셀 항목, 단어 단위 강조 범위가 포함된 줄 항목, 번들의 파일별 항목이 들어갑니다. 결과 수는 `ARTIFACTY_MAX_DIFF_ENTRIES`로 제한하며 기본값은 5000입니다. 한도에 도달하면 `structuredContent.structuredDiff.truncated`를 설정합니다.
 - `artifacty_audit`: 감사 이벤트 목록을 조회합니다.
-- `artifacty_info`: 저장소, 브라우저 URL, 전송 방식, 프로토콜 정보를 반환합니다. 의미 검색용 임베딩 제공자의 설정 여부를 알리는 `embeddings: { provider, model } | null`도 포함합니다. 관리자가 정한 새 아티팩트와 공유의 기본값은 `artifactDefaults: { visibility, autoShareTeams: [{ teamId, permission }], sharePermission } | null`로 알려 주며, 팀은 ID로만 표시합니다.
+- `artifacty_info`: 저장소, 브라우저 URL, 전송 방식, 프로토콜 정보를 반환합니다. 의미 검색용 임베딩 제공자의 설정 여부를 알리는 `embeddings: { provider, model } | null`도 포함합니다. 관리자가 정한 새 아티팩트와 공유의 기본값은 `artifactDefaults: { visibility, autoShareTeams: [{ teamId, permission }], sharePermission, mcpShareConfirmation } | null`로 알려 주며, 팀은 ID로만 표시합니다.
 - `artifacty_wait`: `{ artifactId?, tag?, type?, timeoutMs }`로 필터와 대기 시간을 지정합니다. `timeoutMs` 동안 필터와 일치하는 첫 변경 이벤트를 기다리며, 기본값은 30000, 최댓값은 120000입니다. 이벤트가 오면 `structuredContent.event`로 반환하고, 시간 안에 오지 않으면 `{ timedOut: true }`를 반환합니다. 모든 전송 방식에서 작동합니다. `resources/subscribe`가 알림을 푸시할 수 없는 상태 비저장 HTTP 전송도 포함합니다(아래 리소스 절 참조). 푸시 알림을 받을 수 없는 클라이언트가 사용할 수 있는 롱 폴링 기능입니다.
+
+### 팀 자동 공유와 확인
+
+관리자는 모든 새 아티팩트를 공유할 팀을 지정할 수 있습니다(**Access** > **Defaults for new artifacts** > **Automatic team sharing**). 프라이빗 서버 모드에서는 이 공유로 해당 팀이 곧바로 아티팩트에 접근할 수 있습니다. 비공개 문서를 원하는 사용자가 실수로 팀에 공유하지 않도록, MCP 생성 도구(`artifacty_create`, `artifacty_publish`, `artifacty_import`, `artifacty_collection_create`)는 불리언 값 `autoShare`를 받습니다.
+
+- `autoShare: true`는 새 아티팩트를 자동 공유 팀과 공유합니다.
+- `autoShare: false`는 이 팀 공유 없이 아티팩트를 만듭니다. `visibility`는 바꾸지 않습니다.
+
+서버의 `initialize` 안내문과 도구 설명은 에이전트에게 다음과 같이 안내합니다. 사용자가 이미 답하지 않았다면 아티팩트를 만들기 전에 팀과 권한을 밝혀 공유 여부를 묻고, 그 답을 `autoShare`로 넘깁니다. 자동 공유 팀이 없으면 `autoShare`는 아무 영향이 없으며 아래 절차도 적용하지 않습니다.
+
+자동 공유 팀이 있는데 에이전트가 `autoShare`를 생략하면, 서버는 아무것도 만들기 전에 다음과 같이 처리합니다.
+
+1. **클라이언트가 폼 elicitation을 지원하는 경우.** 클라이언트가 `initialize`에서 `capabilities.elicitation`을 알렸다는 뜻입니다. 2025-06-18에서는 `{}`, 2025-11-25에서는 `{ "form": {} }` 또는 `{}`입니다. `url`만 있는 기능은 해당하지 않습니다. 서버는 같은 stdio 연결로 클라이언트에 `elicitation/create` 요청을 보냅니다. 요청 ID는 `"artifacty-1"` 같은 문자열이며 클라이언트의 요청 ID와 겹치지 않습니다. 2025-11-25에서는 요청에 `"mode": "form"`을 넣고, 2025-06-18에서는 `mode`를 넣지 않습니다. `message`는 서버 기본 언어(영어 또는 한국어)로 아티팩트 제목, 팀, 권한을 알려 줍니다. 스키마는 평평한 객체입니다.
+
+   ```json
+   { "type": "object", "properties": { "share": { "type": "boolean", "title": "다음 팀과 공유: 연구소 (읽기)", "description": "끄면 이 팀들과 공유하지 않고 아티팩트를 만듭니다.", "default": true } }, "required": ["share"] }
+   ```
+
+   서버는 사용자의 답에 따라 다음과 같이 처리합니다.
+
+   - `accept`이고 `content.share`가 `true` 또는 `false`: 그 값에 따라 팀 공유를 적용하거나 적용하지 않고 아티팩트를 만듭니다.
+   - `decline`: 팀 공유 없이 아티팩트를 만듭니다. 호출에서 `visibility`를 지정하지 않았다면 공개 범위는 `"private"`입니다. 결과의 `sharingNextSteps`가 이 사실을 알려 줍니다.
+   - `cancel`: 아무것도 만들지 않고 `structuredContent.code`가 `SHARE_CONFIRMATION_CANCELLED`인 도구 오류를 반환합니다.
+   - `accept`인데 `share`가 불리언이 아님: 아무것도 만들지 않고 `SHARE_CONFIRMATION_INVALID`를 반환합니다.
+   - 120초 안에 답이 없음: 아무것도 만들지 않고, 해당 요청 ID로 `notifications/cancelled`를 보낸 뒤 `SHARE_CONFIRMATION_TIMEOUT`을 반환합니다. 대기 시간은 `ARTIFACTY_MCP_ELICITATION_TIMEOUT_MS`로 바꿀 수 있으며 최댓값은 600000입니다. 늦게 도착한 답은 무시합니다.
+   - JSON-RPC 오류 응답(예: 클라이언트가 결국 폼을 표시할 수 없는 경우): 2단계로 넘어갑니다.
+
+   서버는 답을 기다리는 동안에도 다른 도구 호출을 포함한 클라이언트의 다른 요청에 계속 응답합니다. 아티팩트를 만들 때마다 따로 묻습니다.
+
+2. **클라이언트가 elicitation을 지원하지 않거나, 전송 방식이 서버에서 클라이언트로 요청을 보낼 수 없는 경우.** 이 기능이 없는 클라이언트, 브리지 모드(`ARTIFACTY_MCP_MODE=bridge`), HTTP `/mcp` 엔드포인트가 여기에 해당합니다. 관리자의 **Confirmation before MCP sharing** 설정(`artifactDefaults`의 `mcpShareConfirmation`)에 따라 처리합니다.
+
+   - `ask`(기본값): 아무것도 만들지 않고 `isError: true`와 `structuredContent: { code: "SHARE_CONFIRMATION_REQUIRED", teams: [{ teamId, teamName, permission }] }`를 담은 도구 오류를 반환합니다. 오류 문구는 에이전트에게 나열된 팀과 공유할지 사용자에게 물은 뒤 `autoShare: true` 또는 `autoShare: false`로 다시 호출하라고 안내합니다.
+   - `notify`: 팀 공유를 적용해 아티팩트를 만듭니다. 결과의 `sharingNextSteps`는 에이전트에게 이 사실을 사용자에게 알리고, `artifacty_set_sharing`(`remove.teamIds` 또는 `makePrivate: true`)으로 공유를 해제할 수 있다고 제안하도록 안내합니다.
+
+이 도구들의 생성 결과에는 항상 `sharing: { autoShared: [{ teamId, teamName, permission }], confirmation }`이 들어 있습니다. `autoShared`는 실제로 적용한 팀 공유입니다. `confirmation`은 `argument`(호출에서 `autoShare`를 넘김), `accepted` 또는 `declined`(사용자가 elicitation에 답함), `notify`(`notify` 설정에 따라 공유함), `none`(자동 공유 팀 없음) 중 하나입니다. HTTP `POST /api/artifacts`와 `POST /api/import`도 같은 `autoShare`를 받고 `sharing.autoShared`를 반환합니다. HTTP에서 `autoShare`를 생략하면 이전과 같이 자동 공유를 적용합니다.
 
 ### 카테고리 도구
 

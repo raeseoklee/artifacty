@@ -59,9 +59,9 @@ export const routeTable = [
     path: "/api/artifacts",
     auth: "write",
     summary: "Create an artifact",
-    description: "Create a new Artifacty-native artifact and its first version. Optional provenance {tool, provider, model} records self-reported tool and model details; user identity is assigned by the server. For a collection page, use format and artifactType collection, with content containing a serialized Collection document. References never grant access to their targets. Without visibility, the artifact gets the administrator's default visibility for new artifacts ('team' unless configured in Admin > Access). The server also shares the new artifact with any teams that the administrator chose for automatic sharing.",
+    description: "Create a new Artifacty-native artifact and its first version. Optional provenance {tool, provider, model} records self-reported tool and model details; user identity is assigned by the server. For a collection page, use format and artifactType collection, with content containing a serialized Collection document. References never grant access to their targets. Without visibility, the artifact gets the administrator's default visibility for new artifacts ('team' unless configured in Admin > Access). autoShare controls the administrator's automatic team sharing: true or omitted shares the new artifact with those teams, and false creates it without them. The response lists the applied team shares in sharing.autoShared.",
     requestSchema: "ArtifactWithContent",
-    responseSchema: "ArtifactWithContent",
+    responseSchema: "CreatedArtifact",
     responseStatus: 201
   },
   {
@@ -69,8 +69,8 @@ export const routeTable = [
     path: "/api/import",
     auth: "write",
     summary: "Import an external artifact",
-    description: "Convert an artifact produced by another agent family into Artifacty format and store it. The new artifact gets the administrator's default visibility for new artifacts and any automatic team shares.",
-    responseSchema: "ArtifactWithContent",
+    description: "Convert an artifact produced by another agent family into Artifacty format and store it. The new artifact gets the administrator's default visibility for new artifacts. Like POST /api/artifacts, autoShare: false skips the automatic team shares, and the response lists the applied shares in sharing.autoShared.",
+    responseSchema: "CreatedArtifact",
     responseStatus: 201
   },
   {
@@ -151,7 +151,7 @@ export const routeTable = [
     path: "/api/artifacts/{id}/sharing",
     auth: "write",
     summary: "Add or remove some of an artifact's shares",
-    description: "Change some shares in one transaction and keep the rest. add.users and add.teams entries are { id, permission? }; each sets that principal to the given permission, which can lower an existing grant. Without a permission, an existing share keeps its permission and a new share gets the administrator's default share permission. remove.userIds and remove.teamIds drop shares. A principal cannot be both added and removed. Requires the artifact's owner or an admin. Newly added users and members of newly added teams get a shared-with-me notification.",
+    description: "Change some shares in one transaction and keep the rest. add.users and add.teams entries are { id, permission? }; each sets that principal to the given permission, which can lower an existing grant. Without a permission, an existing share keeps its permission and a new share gets the administrator's default share permission. remove.userIds and remove.teamIds drop shares. A principal cannot be both added and removed. Send { \"makePrivate\": true } alone instead to remove every user and team share and set visibility to private in one transaction with one artifact-make-private audit entry; the response then also has visibility, previousVisibility, and removed. Share links stay valid until revoked. Requires the artifact's owner or an admin. Newly added users and members of newly added teams get a shared-with-me notification.",
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
     responseSchema: "ArtifactSharing"
   },
@@ -442,7 +442,7 @@ const requestExamples = {
   "POST /api/categories": { name: "Research", scope: "personal" },
   "PATCH /api/categories/{id}": { name: "Research notes" },
   "POST /api/category-memberships": { changes: [{ categoryId: "category-old", artifactId: "artifact-example", present: false }, { categoryId: "category-new", artifactId: "artifact-example", present: true }], dryRun: false },
-  "POST /api/artifacts": { title: "Release notes", content: "# Release notes\nFirst release.", format: "markdown", tags: ["release"], visibility: "private" },
+  "POST /api/artifacts": { title: "Release notes", content: "# Release notes\nFirst release.", format: "markdown", tags: ["release"], visibility: "private", autoShare: false },
   "POST /api/import": { agent: "generic", title: "Imported notes", content: "# Notes", format: "markdown" },
   "POST /api/artifacts/{id}": { content: "# Release notes\nUpdated release.", format: "markdown", expectedVersion: 1 },
   "POST /api/artifacts/{id}/visibility": { visibility: "private" },
@@ -517,7 +517,9 @@ export function buildOpenApiDocument({ baseUrl = "http://127.0.0.1:8787" } = {})
           description: "Personal or global API token as an `x-artifacty-token` header. A `token` query parameter is also accepted for browser links."
         }
       },
-      schemas: { ...schemas, ArtifactRecord: { allOf: [{ $ref: "#/components/schemas/ArtifactSummary" }, { type: "object", properties: { versions: { type: "array", items: { $ref: "#/components/schemas/ArtifactVersion" } } }, required: ["versions"] }] } }
+      schemas: { ...schemas,
+        ArtifactRecord: { allOf: [{ $ref: "#/components/schemas/ArtifactSummary" }, { type: "object", properties: { versions: { type: "array", items: { $ref: "#/components/schemas/ArtifactVersion" } } }, required: ["versions"] }] },
+        CreatedArtifact: { allOf: [{ $ref: "#/components/schemas/ArtifactRecord" }, { type: "object", properties: { sharing: { $ref: "#/components/schemas/CreateSharing" } }, required: ["sharing"] }] } }
     },
     paths
   };

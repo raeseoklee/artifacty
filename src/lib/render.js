@@ -349,7 +349,7 @@ function dashboardPageHref(filters, offset) {
   return query ? `/?${query}` : "/";
 }
 
-export function renderCollectionFormPage({ user, baseUrl, artifact, content, candidates = [], authToken = "", locale = DEFAULT_LOCALE, currentPath = "/collections/new", expectedVersion, conflict = null, unavailableCount = 0, defaultVisibility = "team" }) {
+export function renderCollectionFormPage({ user, baseUrl, artifact, content, candidates = [], authToken = "", locale = DEFAULT_LOCALE, currentPath = "/collections/new", expectedVersion, conflict = null, unavailableCount = 0, defaultVisibility = "team", autoShareTeams = [] }) {
   const view = viewContext(locale, currentPath);
   const collection = parseCollection(content || JSON.stringify({ description: "", sections: [] }));
   const edit = Boolean(artifact);
@@ -365,6 +365,7 @@ export function renderCollectionFormPage({ user, baseUrl, artifact, content, can
         <section class="editor-fields"><label class="field"><span>${view.text("form.title")}</span><input class="form-control" name="title" value="${escapeAttribute(artifact?.title || "")}" required></label>
         <label class="field"><span>${view.text("form.tags")}</span><input class="form-control" name="tags" value="${escapeAttribute(artifact?.tags?.join(", ") || "")}"></label>
         ${edit ? "" : `<label class="field"><span>${view.text("artifact.visibility.label")}</span>${visibilitySelect(defaultVisibility, view)}</label>`}</section>
+        ${edit ? "" : autoShareChoice(autoShareTeams, view)}
         <label class="field"><span>${view.text("collection.description")}</span><textarea class="form-control" data-collection-description rows="4">${escapeHtml(collection.description)}</textarea></label>
         <p class="muted">${view.text("collection.help")}</p><p class="muted">${view.text("collection.versionHelp")}</p>
         ${unavailableCount ? `<div class="conflict-banner" role="alert"><p>${view.text("collection.recoveryHelp")}</p><label class="checkbox-field"><input type="checkbox" name="dropUnavailableReferences" value="true" required class="form-check-input">${view.text("collection.confirmDrop")}</label></div>` : ""}
@@ -428,7 +429,7 @@ export function renderExplainerDraftPage({ artifact, draft, user, baseUrl, authT
     </form></main>` });
 }
 
-export function renderArtifactFormPage({ user, mode, baseUrl, artifact, version, content, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/", expectedVersion, conflict = null, defaultVisibility = "team" }) {
+export function renderArtifactFormPage({ user, mode, baseUrl, artifact, version, content, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/", expectedVersion, conflict = null, defaultVisibility = "team", autoShareTeams = [] }) {
   const view = viewContext(locale, currentPath);
   const isEdit = mode === "edit";
   const title = isEdit ? view.raw("form.editTitle", { title: artifact.title }) : view.raw("form.newTitle");
@@ -493,6 +494,7 @@ export function renderArtifactFormPage({ user, mode, baseUrl, artifact, version,
             </label>`}
           </section>
           <p class="muted">${view.text("artifact.visibility.help")}</p>
+          ${isEdit ? "" : autoShareChoice(autoShareTeams, view)}
           <section class="field content-field">
             <label for="artifact-content">${view.text("form.content")}</label>
             <textarea id="artifact-content" name="content" data-artifacty-editor data-editor-format="${escapeAttribute(format)}" spellcheck="false" required class="form-control">${escapeHtml(body)}</textarea>
@@ -512,8 +514,21 @@ export function renderArtifactFormPage({ user, mode, baseUrl, artifact, version,
 
 // defaultVisibility is the administrator's default for new artifacts, so the
 // visibility list starts with the value the server would apply anyway.
-export function renderNewArtifactPage({ user, baseUrl, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/new", defaultVisibility = "team" }) {
-  return renderArtifactFormPage({ mode: "new", baseUrl, authToken, locale, currentPath, user, defaultVisibility });
+export function renderNewArtifactPage({ user, baseUrl, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/new", defaultVisibility = "team", autoShareTeams = [] }) {
+  return renderArtifactFormPage({ mode: "new", baseUrl, authToken, locale, currentPath, user, defaultVisibility, autoShareTeams });
+}
+
+// The "Share with the default teams" checkbox on the new, import, and
+// collection forms. It lists the administrator's automatic team shares
+// (`{ teamId, teamName, permission }`) and is left out when there are none.
+// The hidden marker lets the server tell an unchecked box from a form
+// without one.
+export function autoShareChoice(teams, view) {
+  if (!teams?.length) return "";
+  const list = teams.map((team) => `${team.teamName} (${view.raw(`sharing.permission.${team.permission}`)})`).join(", ");
+  return `<div class="field auto-share-choice" data-auto-share-choice><input type="hidden" name="autoShareChoice" value="1">
+            <label class="checkbox-field"><input type="checkbox" name="autoShare" value="true" checked class="form-check-input"> ${view.text("form.autoShare", { teams: list })}</label>
+            <p class="muted">${view.text("form.autoShareHelp")}</p></div>`;
 }
 
 export function renderAdminArtifactVersionsPage({ artifact, selectedVersion, content, baseUrl, user, error = "", locale = DEFAULT_LOCALE, currentPath = "/" }) {
@@ -595,7 +610,7 @@ export function renderAdminArtifactVersionsPage({ artifact, selectedVersion, con
   });
 }
 
-export function renderImportArtifactPage({ user, baseUrl, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/import", defaultVisibility = "team" }) {
+export function renderImportArtifactPage({ user, baseUrl, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/import", defaultVisibility = "team", autoShareTeams = [] }) {
   const view = viewContext(locale, currentPath);
   const title = view.raw("form.importTitle");
   return pageShell({
@@ -643,6 +658,7 @@ export function renderImportArtifactPage({ user, baseUrl, authToken = "", locale
               ${visibilitySelect(defaultVisibility, view)}
             </label>
           </section>
+          ${autoShareChoice(autoShareTeams, view)}
           <section class="field content-field">
             <label for="import-content">${view.text("form.importContent")}</label>
             <textarea id="import-content" name="content" data-artifacty-editor data-editor-format="auto" spellcheck="false" required class="form-control"></textarea>
@@ -1250,6 +1266,10 @@ function renderArtifactDefaultsSection({ defaults, corrupt, saved, mode, teams, 
       </fieldset>
       <label class="field"><span>${view.text("defaults.sharePermission")}</span><select name="sharePermission" class="form-select">${permissionOptions(defaults.sharePermission, view)}</select></label>
       <p class="muted">${view.text("defaults.sharePermissionHelp")}</p>
+      <fieldset class="defaults-mcp-confirmation"><legend>${view.text("defaults.mcpConfirmation")}</legend>
+        <p class="muted">${view.text("defaults.mcpConfirmationHelp")}</p>
+        ${["ask", "notify"].map((value) => `<label class="checkbox-field"><input type="radio" name="mcpShareConfirmation" value="${value}"${(defaults.mcpShareConfirmation || "ask") === value ? " checked" : ""} class="form-check-input"> ${view.text(`defaults.mcpConfirmation.${value}`)}</label>`).join("")}
+      </fieldset>
       <footer class="editor-actions"><button type="submit" class="btn btn-primary">${view.text("defaults.save")}</button></footer>
     </form></section>`;
 }
@@ -1274,6 +1294,7 @@ export function renderArtifactSharingPage({ baseUrl, user, artifact, sharing = {
           <button type="submit" class="btn btn-outline-secondary">${view.text("sharing.save")}</button>
         </form>
       </section>
+      ${renderMakePrivateSection({ artifact, sharing, shareLinks, view })}
       ${accessReport && (user?.role === "admin" || user?.id === artifact.ownerUserId) ? `<section class="meta-card"><h2>${view.text("sharing.effective")}</h2><p>${view.text("sharing.networkCondition")}: ${escapeHtml(networkPolicy.allowedCidrs?.length ? networkPolicy.allowedCidrs.join(", ") : view.text("sharing.unrestricted"))}</p><p>${view.text("sharing.anonymous")}: ${view.text(accessReport.anonymousRead ? "sharing.allowed" : "sharing.denied")}</p>
         <table><thead><tr><th>${view.text("sharing.users")}</th><th>${view.text("sharing.permission")}</th><th>${view.text("sharing.reason")}</th></tr></thead><tbody>${accessReport.users.map((item) => `<tr><td>${escapeHtml(item.name || item.email || item.id)}</td><td>${view.text(`sharing.permission.${item.permission}`)}</td><td>${escapeHtml(item.reasons.join(", "))}</td></tr>`).join("")}</tbody></table></section>` : ""}
       ${collectionPreview ? `<section class="meta-card"><h2>${view.text("collection.audience")}</h2><p>${view.text("collection.audienceHelp")}</p>
@@ -1291,6 +1312,24 @@ export function renderArtifactSharingPage({ baseUrl, user, artifact, sharing = {
           ${link.revokedAt ? `<p>${view.text("sharing.revoked")}</p>` : `<form method="post" action="/artifacts/${encodeURIComponent(artifact.id)}/share-links/${encodeURIComponent(link.id)}/revoke">${localeInput(view.locale)}<button type="submit" class="btn btn-outline-danger">${view.text("sharing.revoke")}</button></form>`}</section>`).join("")}
       </section></main>`
   });
+}
+
+// "Make private": removes every person and team share and sets visibility
+// to private. A required checkbox confirms the action without JavaScript.
+// Active share links keep working, so the confirmation names them.
+function renderMakePrivateSection({ artifact, sharing, shareLinks, view }) {
+  const shareCount = (sharing.userIds || []).length + (sharing.teamIds || []).length;
+  const activeLinks = shareLinks.filter((link) => !link.revokedAt && Date.parse(link.expiresAt) > Date.now()).length;
+  const status = shareCount || artifact.visibility !== "private"
+    ? view.text("sharing.makePrivateStatus", { count: shareCount, visibility: view.raw(`artifact.visibility.${artifact.visibility}`) })
+    : view.text("sharing.makePrivateAlready");
+  return `<section class="meta-card make-private" id="make-private"><h2>${view.text("sharing.makePrivate")}</h2>
+        <p>${view.text("sharing.makePrivateHelp")}</p><p class="muted">${status}</p>
+        <form class="editor-form" method="post" action="/artifacts/${encodeURIComponent(artifact.id)}/sharing">${localeInput(view.locale)}<input type="hidden" name="makePrivate" value="true">
+          <label class="checkbox-field"><input type="checkbox" name="confirmMakePrivate" value="true" required class="form-check-input"> ${view.text("sharing.makePrivateConfirm")}</label>
+          ${activeLinks ? `<p class="muted" role="note">${view.text("sharing.makePrivateLinks", { count: activeLinks })}</p>` : ""}
+          <button type="submit" class="btn btn-outline-danger">${view.text("sharing.makePrivate")}</button>
+        </form></section>`;
 }
 
 // Rows without a saved grant preselect `defaultPermission`, the
@@ -2903,6 +2942,11 @@ ${darkThemeVariables}
     .auto-share-row { justify-content: flex-start; }
     .auto-share-row .auto-share-team { flex: 1 1 auto; min-width: 0; max-width: 360px; }
     .auto-share-add { justify-self: start; width: fit-content; }
+    .defaults-mcp-confirmation { display: grid; gap: var(--sp-2); }
+    .defaults-mcp-confirmation legend { margin-bottom: var(--sp-1); font-weight: 600; }
+    .defaults-mcp-confirmation .checkbox-field, .auto-share-choice .checkbox-field, .make-private .checkbox-field { display: flex; align-items: flex-start; gap: var(--sp-2); white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+    .defaults-mcp-confirmation .checkbox-field input, .auto-share-choice .checkbox-field input, .make-private .checkbox-field input { flex: none; margin-top: 0.2em; }
+    .make-private .btn { justify-self: start; width: fit-content; }
     .update-failure { display: grid; gap: var(--sp-1); margin: var(--sp-3) 0; }
     .update-failure > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--sp-3); }
     .update-failure dt { color: var(--label-2); font-weight: 500; }

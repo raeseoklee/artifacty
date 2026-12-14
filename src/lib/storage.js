@@ -15,7 +15,7 @@ import { initializeCategorySchema, categoryArtifactPredicate, uncategorizedArtif
 import { assertNoSecrets, normalizeTokenScopes, securityConfig } from "./security.js";
 import { EVENT_TYPES, eventFromAudit, eventHistoryLimit, eventVisibleTo, matchesFilter, publish as publishEvent } from "./events.js";
 import { assertPublicWebhookUrl } from "./webhooks.js";
-import { readArtifactDefaultsInDb } from "./artifact-defaults.js";
+import { readArtifactDefaultsInDb, namedAutoShareTeamsInDb } from "./artifact-defaults.js";
 import {
   blobToVector,
   cosineSimilarity,
@@ -477,6 +477,36 @@ export async function mergeArtifactSharing(store = createStore(), id, changes = 
   } finally { db.close(); }
 }
 
+// Removes every person and team share and sets visibility to private, in
+// one transaction with one `artifact-make-private` audit row. Share links
+// are left alone: the owner or an administrator revokes them separately.
+// Only the owner or an administrator may do this.
+export async function makeArtifactPrivate(store = createStore(), id, { access, audit } = {}) {
+  audit = { ...audit, userId: access?.userId || audit?.userId };
+  const db = openDatabase(store);
+  try {
+    let result;
+    transaction(db, () => {
+      const artifact = findArtifactById(db, id);
+      assertArtifactReadable(db, artifact, access);
+      assertArtifactManageable(db, artifact, access);
+      const previous = sharingInDb(db, id, true);
+      const now = new Date().toISOString();
+      db.prepare("DELETE FROM artifact_shares WHERE artifact_id = ?").run(id);
+      if (artifact.visibility !== "private") {
+        db.prepare("UPDATE artifacts SET visibility = 'private', updated_at = ? WHERE id = ?").run(now, id);
+      }
+      insertAuditRecord(db, {
+        action: "artifact-make-private", artifactId: id, version: artifact.latestVersion, sourceAgent: artifact.sourceAgent, audit,
+        metadata: { previousVisibility: artifact.visibility, removedUserPermissions: previous.userPermissions, removedTeamPermissions: previous.teamPermissions },
+        tags: artifact.tags, artifactType: artifact.artifactType
+      });
+      result = { ...sharingInDb(db, id, true), visibility: "private", removed: { userIds: previous.userIds, teamIds: previous.teamIds }, previousVisibility: artifact.visibility };
+    });
+    return result;
+  } finally { db.close(); }
+}
+
 const SHARE_PERMISSIONS = ["read", "comment", "edit"];
 
 function validatePermissionMap(permissions, selectedIds) {
@@ -746,9 +776,17 @@ export async function createArtifact(store = createStore(), input = {}) {
   input = withSecretScan(input, secretScan);
   const normalized = normalizeArtifactInput(input, { requireContent: true, requireTitle: true });
   validateBundleFileEntries(normalized);
+  // autoShare: true applies the administrator's automatic team shares,
+  // false applies none. Without it, the shares apply unless an internal
+  // caller passed skipAutoShare (samples and interactive explanations).
+  if (input.autoShare !== undefined && typeof input.autoShare !== "boolean") {
+    throw Object.assign(new Error("autoShare must be true or false"), { code: "INVALID_INPUT", statusCode: 400 });
+  }
+  const applyAutoShare = input.autoShare === undefined ? !input.skipAutoShare : input.autoShare;
   const db = openDatabase(store);
 
   let writtenVersionPath;
+  let autoShared = [];
   try {
     if (input.access && accessModeInDb(db) === "private") {
       if (!input.access.userId || !db.prepare("SELECT id FROM users WHERE id = ? AND active = 1").get(input.access.userId)) {
@@ -770,7 +808,8 @@ export async function createArtifact(store = createStore(), input = {}) {
       // visibility and the automatic team shares match one stored value.
       const defaults = readArtifactDefaultsInDb(db);
       const visibility = normalizeVisibility(input.visibility, defaults.visibility);
-      const autoShares = input.skipAutoShare ? [] : defaults.autoShareTeams;
+      const autoShares = applyAutoShare ? defaults.autoShareTeams : [];
+      autoShared = namedAutoShareTeamsInDb(db, autoShares);
       const ownerUserId = normalizeOptionalString(input.ownerUserId) || input.access?.userId || publisher.publisherUserId || null;
 
       artifact = {
@@ -827,7 +866,9 @@ export async function createArtifact(store = createStore(), input = {}) {
     }
 
     scheduleEmbeddingIndexing(store, artifact, artifact.versions[artifact.versions.length - 1], normalized.content);
-    return withLatestContent(store, artifact);
+    // `sharing.autoShared` reports the automatic team shares this create
+    // applied, with team names, so every surface can tell the person.
+    return { ...await withLatestContent(store, artifact), sharing: { autoShared } };
   } finally {
     db.close();
   }
@@ -2698,7 +2739,7 @@ export async function listAuditEvents(store = createStore(), filters = {}) {
           event.metadata = { relation: event.metadata.relation, restricted: true };
         }
       }
-      if (event.action === "artifact-sharing-change") {
+      if (event.action === "artifact-sharing-change" || event.action === "artifact-make-private") {
         const artifact = db.prepare("SELECT owner_user_id FROM artifacts WHERE id = ?").get(event.artifactId);
         if (!isOwnerOrAdmin(filters.access, artifact?.owner_user_id)) event.metadata = { restricted: true };
       }
