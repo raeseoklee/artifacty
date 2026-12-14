@@ -59,7 +59,7 @@ export const routeTable = [
     path: "/api/artifacts",
     auth: "write",
     summary: "Create an artifact",
-    description: "Create a new Artifacty-native artifact and its first version. Optional provenance {tool, provider, model} records self-reported tool and model details; user identity is assigned by the server. For a collection page, use format and artifactType collection, with content containing a serialized Collection document. References never grant access to their targets.",
+    description: "Create a new Artifacty-native artifact and its first version. Optional provenance {tool, provider, model} records self-reported tool and model details; user identity is assigned by the server. For a collection page, use format and artifactType collection, with content containing a serialized Collection document. References never grant access to their targets. Without visibility, the artifact gets the administrator's default visibility for new artifacts ('team' unless configured in Admin > Access). The server also shares the new artifact with any teams that the administrator chose for automatic sharing.",
     requestSchema: "ArtifactWithContent",
     responseSchema: "ArtifactWithContent",
     responseStatus: 201
@@ -69,7 +69,7 @@ export const routeTable = [
     path: "/api/import",
     auth: "write",
     summary: "Import an external artifact",
-    description: "Convert an artifact produced by another agent family into Artifacty format and store it.",
+    description: "Convert an artifact produced by another agent family into Artifacty format and store it. The new artifact gets the administrator's default visibility for new artifacts and any automatic team shares.",
     responseSchema: "ArtifactWithContent",
     responseStatus: 201
   },
@@ -127,6 +127,33 @@ export const routeTable = [
       { name: "id", in: "path", required: true, schema: { type: "string" } }
     ],
     responseSchema: "ArtifactWithContent"
+  },
+  {
+    method: "GET",
+    path: "/api/artifacts/{id}/sharing",
+    auth: "read",
+    summary: "Read an artifact's shares",
+    description: "Return the users and teams the artifact is shared with and each permission. Requires the artifact's owner or an admin. Shares control access in private server mode; in public mode, visibility decides access.",
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+    responseSchema: "ArtifactSharing"
+  },
+  {
+    method: "PUT",
+    path: "/api/artifacts/{id}/sharing",
+    auth: "write",
+    summary: "Replace an artifact's shares",
+    description: "Replace the whole share set, as the browser sharing form does. userIds and teamIds are required; users and teams left out lose their share. A user or team without an entry in userPermissions or teamPermissions gets the administrator's default share permission ('read' unless configured). Requires the artifact's owner or an admin. Newly added users and members of newly added teams get a shared-with-me notification.",
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+    responseSchema: "ArtifactSharing"
+  },
+  {
+    method: "PATCH",
+    path: "/api/artifacts/{id}/sharing",
+    auth: "write",
+    summary: "Add or remove some of an artifact's shares",
+    description: "Change some shares in one transaction and keep the rest. add.users and add.teams entries are { id, permission? }; each sets that principal to the given permission, which can lower an existing grant. Without a permission, an existing share keeps its permission and a new share gets the administrator's default share permission. remove.userIds and remove.teamIds drop shares. A principal cannot be both added and removed. Requires the artifact's owner or an admin. Newly added users and members of newly added teams get a shared-with-me notification.",
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+    responseSchema: "ArtifactSharing"
   },
   {
     method: "POST",
@@ -419,6 +446,8 @@ const requestExamples = {
   "POST /api/import": { agent: "generic", title: "Imported notes", content: "# Notes", format: "markdown" },
   "POST /api/artifacts/{id}": { content: "# Release notes\nUpdated release.", format: "markdown", expectedVersion: 1 },
   "POST /api/artifacts/{id}/visibility": { visibility: "private" },
+  "PUT /api/artifacts/{id}/sharing": { userIds: ["user-example"], teamIds: ["team-example"], userPermissions: { "user-example": "comment" }, teamPermissions: {} },
+  "PATCH /api/artifacts/{id}/sharing": { add: { teams: [{ id: "team-example", permission: "edit" }] }, remove: { userIds: ["user-former"] } },
   "POST /api/artifacts/{id}/owner": { ownerUserId: "user-example" },
   "POST /api/artifacts/{id}/relations": { toId: "artifact-related", relation: "references" },
   "POST /api/artifacts/{id}/comments": { body: "Please review this section.", version: 1 },

@@ -343,7 +343,7 @@ Artifacty는 메타데이터를 `artifacty.sqlite`에 저장합니다. 일반적
 
 현재 브라우저 서버의 URL은 `server.json`에 기록합니다. 서버가 다른 포트를 선택하더라도 MCP 도구는 이 URL을 사용해 올바른 링크를 반환합니다. 기존 `index.json` 저장소는 처음 접근할 때 자동으로 마이그레이션합니다.
 
-모든 아티팩트 레코드에는 `visibility`(`private`/`team`/`public`, 기본값 `team`)와 `ownerUserId`가 있습니다. 마이그레이션할 때는 `publisherUserId`로 소유자 정보를 채웁니다. 적용되는 접근 규칙은 아래 보안 모델 절을 참고하세요.
+모든 아티팩트 레코드에는 `visibility`(`private`/`team`/`public`. 값 없이 만든 새 아티팩트에는 관리자가 정한 기본값이 적용되며, 따로 설정하지 않았다면 `team`)와 `ownerUserId`가 있습니다. 마이그레이션할 때는 `publisherUserId`로 소유자 정보를 채웁니다. 적용되는 접근 규칙은 아래 보안 모델 절을 참고하세요.
 
 관리자는 `/admin/backup`에서 백업을 내려받거나 복원할 수 있습니다. 기본 `artifacts` 범위에는 아티팩트 메타데이터와 버전 내용이 들어가며, 사용자·세션·API 토큰 레코드·감사 로그·댓글·관계·공유 권한은 포함하지 않습니다. 이 범위의 번들을 복원하면 대상 서버의 아티팩트 레코드를 교체하고 어떤 레코드에서도 참조하지 않는 버전 파일을 정리합니다. 사용자, 토큰, 감사 이력은 그대로 둡니다. 대상 저장소에 댓글·관계·공유 권한이 있으면 `--confirm replace-all`(API: `confirm: "replace-all"`)을 지정해야 복원할 수 있습니다. 이 확인은 해당 기록을 복구 없이 삭제하는 데 동의하는 것입니다. 이 기록도 보존하려면 `full` 백업을 사용하세요.
 
@@ -630,7 +630,7 @@ curl -s "http://127.0.0.1:8787/api/artifacts/<id>" \
 
 ### 아티팩트 공개 범위
 
-퍼블릭 서버 모드에서는 `public` 아티팩트를 로그인 없이 읽을 수 있지만 수정할 수는 없습니다. `team`은 인증이 필요하며, `private`은 소유자와 관리자만 접근합니다. 프라이빗 서버 모드에서는 명시적인 공유 규칙을 적용합니다. `public`이나 `team`을 선택해도 익명 접근을 허용하지 않습니다. 기본값은 계속 `team`입니다. 기존 팀 아티팩트도 더 이상 익명으로 조회할 수 없습니다. 익명 조회가 목적이라면 `public`을 명시적으로 선택하세요.
+퍼블릭 서버 모드에서는 `public` 아티팩트를 로그인 없이 읽을 수 있지만 수정할 수는 없습니다. `team`은 인증이 필요하며, `private`은 소유자와 관리자만 접근합니다. 프라이빗 서버 모드에서는 명시적인 공유 규칙을 적용합니다. `public`이나 `team`을 선택해도 익명 접근을 허용하지 않습니다. 관리자가 **Access**에서 새 아티팩트 기본값을 따로 정하지 않았다면 기본값은 계속 `team`입니다. 관리자는 새 아티팩트를 지정한 팀에 자동으로 공유하도록 설정할 수도 있습니다. [새 아티팩트 기본값](docs/ko/user-guide.md#새-아티팩트-기본값)을 참고하세요. 기존 팀 아티팩트도 더 이상 익명으로 조회할 수 없습니다. 익명 조회가 목적이라면 `public`을 명시적으로 선택하세요.
 
 접근 미리보기는 설정을 저장하지 않고 익명의 읽기 전용 접근을 보여줍니다. 미리보기 결과는 접근 정책을 변경하지 않습니다.
 
@@ -725,7 +725,7 @@ artifacty samples remove
 - API 토큰은 타이밍 공격에 안전한 다이제스트 비교로 검사합니다.
 - 개인 API 토큰은 `read`, `write`, `admin` 권한 범위를 지원하며 기본값은 `read`+`write`입니다. `/account`에서 생성할 때 선택합니다. `admin`은 관리자 토큰에만 부여할 수 있습니다. 각 `/api/*` 경로에는 해당 토큰 범위가 필요합니다. 공용 `ARTIFACTY_API_TOKEN`과 브라우저 세션은 전체 범위를 가집니다.
   범위 검사가 실패하면 `403`과 `code: "scope_denied"`를 반환하고 빈도를 제한한 `token-scope-denied` 감사 로그를 기록합니다. HTTP MCP나 브리지에서 `write`가 없는 토큰의 `tools/list`에서는 쓰기 도구를 숨깁니다. 직접 호출해도 `structuredContent.code: "scope_denied"` 오류가 납니다. 신뢰된 로컬 stdio는 토큰 범위를 검사하지 않지만, 식별된 사용자의 아티팩트 권한은 적용합니다.
-- 계정이 하나라도 있으면 아티팩트는 `visibility`(`public`, `team`, `private`, 기본값 `team`)와 `ownerUserId`를 사용합니다. 퍼블릭 서버 모드에서 `public`은 익명 읽기 전용 접근, `team`은 인증된 접근, `private`은 소유자·관리자 접근을 허용합니다. 쓰기와 소유자 관리 작업은 권한을 확인합니다. 프라이빗 모드에서는 명시적인 공유로 접근을 제어합니다. 제한된 조회에는 존재 여부를 숨기기 위해 404를 반환합니다. 계정이 없는 단일 사용자 모드는 별도의 로컬 동작입니다. 공개 범위·소유권 변경에는 `POST /api/artifacts/:id/visibility`, `POST /api/artifacts/:id/owner`, `artifacty visibility <id> private|team|public`, `artifacty_set_visibility`를 사용합니다.
+- 계정이 하나라도 있으면 아티팩트는 `visibility`(`public`, `team`, `private`. 생략하면 관리자가 정한 기본값을 적용하며, 따로 설정하지 않았다면 `team`)와 `ownerUserId`를 사용합니다. 퍼블릭 서버 모드에서 `public`은 익명 읽기 전용 접근, `team`은 인증된 접근, `private`은 소유자·관리자 접근을 허용합니다. 쓰기와 소유자 관리 작업은 권한을 확인합니다. 프라이빗 모드에서는 명시적인 공유로 접근을 제어합니다. 제한된 조회에는 존재 여부를 숨기기 위해 404를 반환합니다. 계정이 없는 단일 사용자 모드는 별도의 로컬 동작입니다. 공개 범위·소유권 변경에는 `POST /api/artifacts/:id/visibility`, `POST /api/artifacts/:id/owner`, `artifacty visibility <id> private|team|public`, `artifacty_set_visibility`를 사용합니다. 소유자와 관리자는 `GET`, `PUT`, `PATCH /api/artifacts/:id/sharing` 또는 `artifacty_get_sharing`, `artifacty_set_sharing`으로 공유를 관리합니다.
 - HTTP와 HTTP MCP 요청은 `(token or user or remote address, bucket)` 조합(토큰·사용자·원격 주소 중 하나와 버킷)별로 고정된 1분 구간에서 횟수를 제한합니다. `write`는 변경 경로에 기본 분당 120회(`ARTIFACTY_RATE_WRITE_PER_MIN`), `auth`는 `/login`에 주소별 분당 10회(`ARTIFACTY_RATE_AUTH_PER_MIN`), `search`는 `GET /api/artifacts?q=`에 분당 300회(`ARTIFACTY_RATE_SEARCH_PER_MIN`)입니다. 루프백 바인딩에서는 `ARTIFACTY_RATE_LIMIT=always`가 없으면 비활성화하며, `ARTIFACTY_RATE_LIMIT=off`이면 항상 비활성화합니다. 한도를 넘으면 `429`, `Retry-After` 헤더, `code: "rate_limited"`를 반환하고 빈도를 제한한 `rate-limited` 감사 로그를 남깁니다.
 - localhost 외부에 바인딩하려면 `ARTIFACTY_SHARE_MODE=lan` 또는 `team`과 `ARTIFACTY_API_TOKEN`이 모두 필요합니다.
 - 외부 공유는 신뢰할 수 있는 LAN이나 VPN 세션을 위한 기능입니다. `0.0.0.0`보다 특정 인터페이스 IP를 사용하고 React 렌더링은 비활성화하세요. [네트워크 공유](docs/ko/network-sharing.md)를 참고하세요.

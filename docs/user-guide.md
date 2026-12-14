@@ -45,7 +45,7 @@ Artifacty 0.17.0 also adds **Explain interactively** on the artifact viewer. Cre
 
 1. Select **New** on the artifact list.
 2. Enter a title and choose the content format. Add source, type, and tags as needed.
-3. Choose the visibility and enter the content.
+3. Choose the visibility and enter the content. The visibility list starts with the default that an administrator set for new artifacts (**Team** unless configured). See [Defaults for new artifacts](#defaults-for-new-artifacts).
 4. Select **Create**. Confirm that the viewer opens with the expected title and content.
 
 ![English artifact editor](assets/screenshots/edit.png)
@@ -105,7 +105,17 @@ Opening an older version does not restore it or remove newer versions. **Version
 
 ![English user and team sharing and share links](assets/screenshots/sharing.png)
 
-On a shared server, an artifact owner or administrator can open **Sharing**. Select users or teams, set their read, comment, or edit permission, and save the sharing settings. Verify access with the intended recipient's account; your own administrator account does not prove that recipient access works.
+On a shared server, an artifact owner or administrator can open **Sharing**. Select users or teams, set their read, comment, or edit permission, and save the sharing settings. Each row starts with the administrator's default share permission (**Read** unless configured); an existing share shows its saved permission. When an administrator has set up automatic team sharing, the page lists those teams, for example "New artifacts are shared automatically with: Research Lab (Edit)." Verify access with the intended recipient's account; your own administrator account does not prove that recipient access works.
+
+Owners and administrators can also manage shares with an API token or through MCP:
+
+- `GET /api/artifacts/{id}/sharing` returns `{ userIds, teamIds, userPermissions, teamPermissions }`. It needs the `read` scope.
+- `PUT /api/artifacts/{id}/sharing` replaces the whole share set, as the browser form does. `userIds` and `teamIds` are required; users and teams left out lose their share. A user or team without an entry in `userPermissions` or `teamPermissions` gets the default share permission.
+- `PATCH /api/artifacts/{id}/sharing` adds or removes some shares and keeps the rest, in one transaction. Send `{ "add": { "users": [{ "id", "permission"? }], "teams": [...] }, "remove": { "userIds": [...], "teamIds": [...] } }`. An `add` entry sets that user or team to the permission you give, even when this lowers an existing grant. Without a permission, an existing share keeps its permission and a new share gets the default share permission. A user or team cannot be both added and removed.
+- `PUT` and `PATCH` need the `write` scope and use the write rate limit. Other users cannot read or change the shares: they get 403, or 404 when they cannot read the artifact either. Newly added users and members of newly added teams receive a **Shared with me** notification, as with the form.
+- MCP clients use `artifacty_get_sharing` and `artifacty_set_sharing`. `artifacty_set_sharing` merges like `PATCH`; pass `replace` instead of `add` and `remove` to set the complete share set.
+
+Shares decide access in private mode. In public mode, visibility decides access.
 
 ### Change visibility
 
@@ -174,6 +184,24 @@ Open **Import** in the sidebar. Choose an agent format or automatic detection, p
 ![Access mode and IP restrictions — English UI](assets/screenshots/access.png)
 
 Open **Access**, select public or private mode, and use **Preview mode change** to inspect anonymous access. The preview does not save settings or simulate a particular user or team. Enter one address or CIDR per line for IP restrictions, including your current connection IP. After **Save network access**, confirm before the displayed deadline or the previous policy returns. Check both the saved policy and the intended recipient’s access.
+
+### Defaults for new artifacts
+
+![Defaults for new artifacts on the Access page, in private mode, with two teams shared automatically — English UI](assets/screenshots/artifact-defaults.png)
+
+The screenshot shows an administrator in private mode after saving: new artifacts are **Private**, they are shared automatically with Research Lab (**Edit**) and Design (**Comment**), and the sharing page preselects **Comment**. The third row, **No team**, is empty.
+
+Only administrators can change these defaults. They apply only when the creator or sharer does not choose a value, in the browser, the HTTP API, the CLI, and MCP. Owners and administrators can still change each artifact afterwards. Saving does not change existing artifacts or shares.
+
+1. Open **Access** and find **Defaults for new artifacts**.
+2. Choose **Default visibility**. New artifacts get it when the creator does not choose a visibility, and the browser's new-artifact, import, and collection forms start with it. The explanation under the list depends on the current access mode. In private mode, a wider visibility does not widen access: only the owner, administrators, and shared people or teams can open the artifact. A new version of an existing artifact never changes its visibility.
+3. Under **Automatic team sharing**, choose up to 10 teams and a permission for each. Artifacty adds these team shares in the same transaction that creates the artifact. If a team no longer exists, Artifacty skips it. These shares do not send notifications, and the artifact's `create` audit entry lists them under `autoShares`. Sample manuals and interactive explanations are not shared automatically. Select **Add team** for another row and **Remove** to drop one. Without JavaScript, choose **No team** to drop a row; the form shows up to two empty rows after the saved ones. When there are no teams yet, the section links to **Teams**.
+4. Choose **Default share permission**. The sharing page preselects it for each person and team, and API or MCP callers that omit a permission get it.
+5. Select **Save defaults**. The page reloads and shows **Defaults saved.** Check the result by creating a test artifact and opening its **Sharing** page.
+
+Automatic team shares control access only in private mode. In public mode, visibility decides access. If the stored defaults cannot be read, Artifacty uses the built-in values (Team visibility, no automatic sharing, and Read permission), shows a warning on this page, and keeps creating artifacts. Save the form to replace the stored value. Each change writes an `artifact-defaults-change` audit entry. Full backups include these defaults.
+
+MCP's `artifacty_info` reports the effective values as `artifactDefaults`, with team IDs only.
 
 ### Teams and members
 

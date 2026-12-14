@@ -15,6 +15,7 @@ import { initializeCategorySchema, categoryArtifactPredicate, uncategorizedArtif
 import { assertNoSecrets, normalizeTokenScopes, securityConfig } from "./security.js";
 import { EVENT_TYPES, eventFromAudit, eventHistoryLimit, eventVisibleTo, matchesFilter, publish as publishEvent } from "./events.js";
 import { assertPublicWebhookUrl } from "./webhooks.js";
+import { readArtifactDefaultsInDb } from "./artifact-defaults.js";
 import {
   blobToVector,
   cosineSimilarity,
@@ -195,9 +196,11 @@ export class ForbiddenError extends Error {
   }
 }
 
-function normalizeVisibility(value) {
+// Without a value, artifacts get `fallback`. createArtifact passes the
+// administrator's configured default visibility (see artifact-defaults.js).
+function normalizeVisibility(value, fallback = "team") {
   if (value === undefined || value === null || value === "") {
-    return "team";
+    return fallback;
   }
   const normalized = String(value).trim().toLowerCase();
   if (!VISIBILITY_VALUES.includes(normalized)) {
@@ -373,14 +376,104 @@ export async function setArtifactSharing(store = createStore(), id, { userIds = 
         if (!db.prepare("SELECT id FROM teams WHERE id = ?").get(teamId)) throw Object.assign(new Error(`Unknown team: ${teamId}`), { statusCode: 400 });
       }
       const previousRecipients = new Set(sharedRecipientIds(db, id));
+      // A person or team without an explicit permission gets the
+      // administrator's default share permission (read unless configured).
+      const fallback = readArtifactDefaultsInDb(db).sharePermission;
+      userPermissions = Object.fromEntries(userIds.map((userId) => [userId, userPermissions[userId] || fallback]));
+      teamPermissions = Object.fromEntries(teamIds.map((teamId) => [teamId, teamPermissions[teamId] || fallback]));
       db.prepare("DELETE FROM artifact_shares WHERE artifact_id = ?").run(id);
       const insert = db.prepare("INSERT INTO artifact_shares (artifact_id, user_id, team_id, permission) VALUES (?, ?, ?, ?)");
-      for (const userId of userIds) insert.run(id, userId, null, userPermissions[userId] || "read");
-      for (const teamId of teamIds) insert.run(id, null, teamId, teamPermissions[teamId] || "read");
+      for (const userId of userIds) insert.run(id, userId, null, userPermissions[userId]);
+      for (const teamId of teamIds) insert.run(id, null, teamId, teamPermissions[teamId]);
       const addedUserIds = sharedRecipientIds(db, id).filter((userId) => !previousRecipients.has(userId));
       insertAuditRecord(db, { action: "artifact-sharing-change", artifactId: id, audit, metadata: { userIds, teamIds, userPermissions, teamPermissions, addedUserIds } });
     });
     return sharingInDb(db, id);
+  } finally { db.close(); }
+}
+
+function invalidSharing(message) {
+  return Object.assign(new Error(message), { statusCode: 400, code: "INVALID_INPUT" });
+}
+
+function normalizeShareAdds(value, label) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw invalidSharing(`${label} must be an array of { id, permission }`);
+  const entries = new Map();
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).some((key) => key !== "id" && key !== "permission")
+      || typeof entry.id !== "string" || !entry.id || (entry.permission !== undefined && !SHARE_PERMISSIONS.includes(entry.permission))) {
+      throw invalidSharing(`${label} entries need an id and an optional permission of read, comment, or edit`);
+    }
+    if (entries.has(entry.id)) throw invalidSharing(`${label} lists ${entry.id} more than once`);
+    entries.set(entry.id, entry.permission);
+  }
+  return [...entries].map(([id, permission]) => ({ id, permission }));
+}
+
+function normalizeShareRemoves(value, label) {
+  if (value === undefined) return [];
+  try { return normalizeShareIds(value, label); } catch (error) { throw invalidSharing(error.message); }
+}
+
+function assertOnlyKeys(value, keys, label) {
+  if (value === undefined) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => !keys.includes(key))) {
+    throw invalidSharing(`${label} accepts only ${keys.join(", ")}`);
+  }
+  return value;
+}
+
+// Changes some shares without rewriting the rest, in one transaction.
+// `add` sets each listed principal to the given permission, which may lower
+// an existing grant: the caller chooses. An add without a permission keeps
+// the current permission of an existing share, or uses the administrator's
+// default share permission for a new one. `remove` drops shares; removing a
+// principal that has no share is not an error. Listing one principal in both
+// is rejected. Only newly added users and members of newly added teams get a
+// shared-with-me notification, as with the sharing form.
+export async function mergeArtifactSharing(store = createStore(), id, changes = {}, { access, audit } = {}) {
+  assertOnlyKeys(changes, ["add", "remove"], "Sharing changes");
+  const add = assertOnlyKeys(changes.add, ["users", "teams"], "add");
+  const remove = assertOnlyKeys(changes.remove, ["userIds", "teamIds"], "remove");
+  const addUsers = normalizeShareAdds(add.users, "add.users");
+  const addTeams = normalizeShareAdds(add.teams, "add.teams");
+  const removeUserIds = normalizeShareRemoves(remove.userIds, "remove.userIds");
+  const removeTeamIds = normalizeShareRemoves(remove.teamIds, "remove.teamIds");
+  if (addUsers.some((entry) => removeUserIds.includes(entry.id)) || addTeams.some((entry) => removeTeamIds.includes(entry.id))) {
+    throw invalidSharing("A user or team cannot be both added and removed");
+  }
+  audit = { ...audit, userId: access?.userId || audit?.userId };
+  const db = openDatabase(store);
+  try {
+    transaction(db, () => {
+      const artifact = findArtifactById(db, id);
+      assertArtifactReadable(db, artifact, access);
+      assertArtifactManageable(db, artifact, access);
+      assertActiveUsers(db, addUsers.map((entry) => entry.id));
+      for (const { id: teamId } of addTeams) {
+        if (!db.prepare("SELECT id FROM teams WHERE id = ?").get(teamId)) throw invalidSharing(`Unknown team: ${teamId}`);
+      }
+      const current = sharingInDb(db, id, true);
+      const fallback = readArtifactDefaultsInDb(db).sharePermission;
+      const userPermissions = { ...current.userPermissions };
+      const teamPermissions = { ...current.teamPermissions };
+      for (const userId of removeUserIds) delete userPermissions[userId];
+      for (const teamId of removeTeamIds) delete teamPermissions[teamId];
+      for (const entry of addUsers) userPermissions[entry.id] = entry.permission || current.userPermissions[entry.id] || fallback;
+      for (const entry of addTeams) teamPermissions[entry.id] = entry.permission || current.teamPermissions[entry.id] || fallback;
+      const previousRecipients = new Set(sharedRecipientIds(db, id));
+      db.prepare("DELETE FROM artifact_shares WHERE artifact_id = ?").run(id);
+      const insert = db.prepare("INSERT INTO artifact_shares (artifact_id, user_id, team_id, permission) VALUES (?, ?, ?, ?)");
+      for (const [userId, permission] of Object.entries(userPermissions)) insert.run(id, userId, null, permission);
+      for (const [teamId, permission] of Object.entries(teamPermissions)) insert.run(id, null, teamId, permission);
+      const addedUserIds = sharedRecipientIds(db, id).filter((userId) => !previousRecipients.has(userId));
+      insertAuditRecord(db, {
+        action: "artifact-sharing-change", artifactId: id, audit,
+        metadata: { userIds: Object.keys(userPermissions), teamIds: Object.keys(teamPermissions), userPermissions, teamPermissions, addedUserIds, merge: { add: { users: addUsers, teams: addTeams }, remove: { userIds: removeUserIds, teamIds: removeTeamIds } } }
+      });
+    });
+    return sharingInDb(db, id, true);
   } finally { db.close(); }
 }
 
@@ -673,7 +766,11 @@ export async function createArtifact(store = createStore(), input = {}) {
       const version = writeVersionFile(store, id, 1, normalized, now);
       writtenVersionPath = version.path;
       const publisher = publisherFromAudit(input.audit);
-      const visibility = normalizeVisibility(input.visibility);
+      // Read the administrator defaults in this transaction so the
+      // visibility and the automatic team shares match one stored value.
+      const defaults = readArtifactDefaultsInDb(db);
+      const visibility = normalizeVisibility(input.visibility, defaults.visibility);
+      const autoShares = input.skipAutoShare ? [] : defaults.autoShareTeams;
       const ownerUserId = normalizeOptionalString(input.ownerUserId) || input.access?.userId || publisher.publisherUserId || null;
 
       artifact = {
@@ -700,6 +797,11 @@ export async function createArtifact(store = createStore(), input = {}) {
 
       insertArtifactRecord(db, artifact);
       insertVersionRecord(db, id, version);
+      // Automatic team shares are recorded in this create's audit metadata,
+      // not as an artifact-sharing-change, so they send no shared-with-me
+      // notifications to every team member on each create.
+      const insertShare = db.prepare("INSERT INTO artifact_shares (artifact_id, user_id, team_id, permission) VALUES (?, ?, ?, ?)");
+      for (const share of autoShares) insertShare.run(id, null, share.teamId, share.permission);
       upsertSearchIndex(db, artifact, version, normalized.content);
       insertAuditRecord(db, {
         action: input.auditAction || "create",
@@ -707,7 +809,7 @@ export async function createArtifact(store = createStore(), input = {}) {
         version: 1,
         sourceAgent: normalized.sourceAgent,
         audit: input.audit,
-        metadata: { title: normalized.title, artifactType: normalized.artifactType },
+        metadata: { title: normalized.title, artifactType: normalized.artifactType, ...(autoShares.length ? { autoShares } : {}) },
         tags: artifact.tags,
         artifactType: artifact.artifactType
       });

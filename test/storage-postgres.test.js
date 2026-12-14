@@ -175,3 +175,34 @@ test("PostgreSQL stores content with NUL characters and rejects them in titles l
     await assert.rejects(createArtifact(store, { title: "ok", content: "x", tags: ["bad\u0000tag"], sourceAgent: "test" }), { statusCode: 400 });
   });
 });
+
+test("PostgreSQL stores apply artifact defaults inside the create transaction", options, async () => fixture(async store => {
+  const { setArtifactDefaults, getArtifactDefaults, getArtifactDefaultsState } = await import("../src/lib/artifact-defaults.js");
+  await ensureStore(store);
+  const admin = await createUser(store, { email: "admin@example.test", password: "password-123", role: "admin" });
+  const member = await createUser(store, { email: "member@example.test", password: "password-123" });
+  const outsider = await createUser(store, { email: "outsider@example.test", password: "password-123" });
+  const adminAccess = { userId: admin.id, role: "admin" };
+  await setAccessMode(store, "private", { access: adminAccess });
+  const team = await createTeam(store, { name: "Research" }, { access: adminAccess });
+  await setTeamMembers(store, team.id, [member.id], { access: adminAccess });
+  const saved = await setArtifactDefaults(store, { visibility: "private", sharePermission: "comment", autoShareTeams: [{ teamId: team.id, permission: "edit" }] }, { access: adminAccess });
+  assert.deepEqual(await getArtifactDefaults(store), saved);
+  const artifact = await createArtifact(store, { title: "PG defaults", content: "x", access: adminAccess });
+  assert.equal(artifact.visibility, "private");
+  assert.equal((await getArtifact(store, artifact.id, { access: { userId: member.id, role: "user" } })).content, "x");
+  await assert.rejects(getArtifact(store, artifact.id, { access: { userId: outsider.id, role: "user" } }), { statusCode: 404 });
+  await setArtifactSharing(store, artifact.id, { teamIds: [team.id], userIds: [outsider.id] }, { access: adminAccess });
+  const db = openDatabase(store);
+  try {
+    assert.deepEqual(db.prepare("SELECT user_id, permission FROM artifact_shares WHERE artifact_id = ? AND user_id IS NOT NULL").all(artifact.id).map(row => row.permission), ["comment"]);
+    db.prepare("UPDATE meta SET value = 'not json' WHERE key = 'artifact_defaults'").run();
+  } finally { db.close(); }
+  assert.equal((await getArtifactDefaultsState(store)).corrupt, true);
+  const fallback = await createArtifact(store, { title: "PG fallback", content: "x", access: adminAccess });
+  assert.equal(fallback.visibility, "team");
+  const { mergeArtifactSharing } = await import("../src/lib/storage.js");
+  await mergeArtifactSharing(store, fallback.id, { add: { users: [{ id: member.id, permission: "edit" }] } }, { access: adminAccess });
+  const merged = await mergeArtifactSharing(store, fallback.id, { add: { teams: [{ id: team.id }] }, remove: { userIds: [outsider.id] } }, { access: adminAccess });
+  assert.deepEqual(merged, { userIds: [member.id], teamIds: [team.id], userPermissions: { [member.id]: "edit" }, teamPermissions: { [team.id]: "read" } });
+}));

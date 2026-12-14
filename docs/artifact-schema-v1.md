@@ -66,7 +66,9 @@ Provenance separates `tool`, `provider`, `model`, and `userId`, and records
 normalization cannot be reconstructed. See [author history](organizing-artifacts.md#read-author-history)
 for source meanings and the limits of client declarations.
 
-`visibility` is `"private"`, `"team"`, or `"public"` (default `"team"`).
+`visibility` is `"private"`, `"team"`, or `"public"`. When a new artifact
+omits it, the administrator's default visibility for new artifacts applies
+(`"team"` unless configured in Admin > Access).
 `ownerUserId` identifies the owner. In public site mode with user accounts,
 anyone can read `public` artifacts, but only the owner or an administrator can
 write them. Authenticated users can read and write `team` artifacts. Set

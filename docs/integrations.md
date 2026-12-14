@@ -283,7 +283,7 @@ Then run `/mcp` inside Gemini CLI to confirm that the Artifacty tools are connec
 
 [MCP public API](mcp-public-api.md) describes every argument and result. The server offers these tools:
 
-- Create and change: `artifacty_create` (`artifacty_publish` is its backwards-compatible alias), `artifacty_import`, `artifacty_update`, `artifacty_set_visibility`, `artifacty_archive`, and `artifacty_restore`.
+- Create and change: `artifacty_create` (`artifacty_publish` is its backwards-compatible alias), `artifacty_import`, `artifacty_update`, `artifacty_set_visibility`, `artifacty_set_sharing`, `artifacty_archive`, and `artifacty_restore`. `artifacty_get_sharing` reads an artifact's shares.
 - Find and read (read-only): `artifacty_find_related`, `artifacty_list`, `artifacty_get`, `artifacty_diff`, `artifacty_audit`, `artifacty_info`, and `artifacty_wait`.
 - Connect and review: `artifacty_link`, `artifacty_unlink`, `artifacty_comment`, `artifacty_resolve_comment`, and `artifacty_set_review_status`.
 - Organize and explain: `artifacty_collection_create`, `artifacty_collection_update`, and `artifacty_explain`.

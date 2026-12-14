@@ -262,7 +262,7 @@ Codex는 MCP로 후속 작업용 아티팩트를 직접 게시할 수 있습니�
 
 각 도구의 인자와 결과는 [MCP 공개 API](mcp-public-api.md)에서 확인하세요. 서버가 제공하는 도구는 다음과 같습니다.
 
-- 생성과 변경: `artifacty_create`(`artifacty_publish`는 이전 버전 호환용 별칭), `artifacty_import`, `artifacty_update`, `artifacty_set_visibility`, `artifacty_archive`, `artifacty_restore`
+- 생성과 변경: `artifacty_create`(`artifacty_publish`는 이전 버전 호환용 별칭), `artifacty_import`, `artifacty_update`, `artifacty_set_visibility`, `artifacty_set_sharing`, `artifacty_archive`, `artifacty_restore`. 공유 설정은 `artifacty_get_sharing`으로 읽습니다.
 - 찾기와 읽기(읽기 전용): `artifacty_find_related`, `artifacty_list`, `artifacty_get`, `artifacty_diff`, `artifacty_audit`, `artifacty_info`, `artifacty_wait`
 - 연결과 검토: `artifacty_link`, `artifacty_unlink`, `artifacty_comment`, `artifacty_resolve_comment`, `artifacty_set_review_status`
 - 정리와 설명: `artifacty_collection_create`, `artifacty_collection_update`, `artifacty_explain`

@@ -121,7 +121,7 @@ export const artifactSummarySchema = {
     publisherId: { type: ["string", "null"] },
     publisherName: { type: ["string", "null"] },
     publisherUserId: { type: ["string", "null"] },
-    visibility: { type: "string", enum: VISIBILITY_VALUES, description: "'team' is visible to any authenticated user; 'private' is visible only to the owner and admins." },
+    visibility: { type: "string", enum: VISIBILITY_VALUES, description: "'team' is visible to any authenticated user; 'private' is visible only to the owner and admins. In private server mode, only the owner, admins, and shared users or teams can read an artifact. When a create request omits it, the administrator's default visibility applies ('team' unless configured)." },
     ownerUserId: { type: ["string", "null"] },
     reviewStatus: { type: "string", enum: REVIEW_STATUSES, description: "Set via POST /api/artifacts/{id}/review-status. Resets to 'pending' when a new version is appended after an 'approved' status." },
     tags: { type: "array", items: { type: "string" } },
@@ -509,7 +509,22 @@ export const categorySchema = {
   required: ["id", "name", "scope", "artifactCount"]
 };
 
+const sharePermissionSchema = { type: "string", enum: ["read", "comment", "edit"] };
+
+// Shares of one artifact, as GET/PUT/PATCH /api/artifacts/{id}/sharing return them.
+export const artifactSharingSchema = {
+  type: "object",
+  properties: {
+    userIds: { type: "array", items: { type: "string" } },
+    teamIds: { type: "array", items: { type: "string" } },
+    userPermissions: { type: "object", additionalProperties: sharePermissionSchema, description: "Permission for each shared user ID." },
+    teamPermissions: { type: "object", additionalProperties: sharePermissionSchema, description: "Permission for each shared team ID." }
+  },
+  required: ["userIds", "teamIds", "userPermissions", "teamPermissions"]
+};
+
 export const schemas = {
+  ArtifactSharing: artifactSharingSchema,
   Explainer: explainerSchema,
   Category: categorySchema,
   CategoryList: { type: "object", properties: { categories: { type: "array", items: categorySchema }, preferences: { type: "object", description: "The session user's category preferences. Present on GET /api/categories.", properties: { categoryDragDefault: { type: "string", enum: ["move", "copy"] } }, required: ["categoryDragDefault"] } }, required: ["categories"] },

@@ -3,6 +3,7 @@ import { resolveRemote } from "./lib/remotes.js";
 import { isMainModule } from "./lib/entrypoint.js";
 import { explainerSchema } from "./lib/schemas.js";
 import { createSourceExplainer } from "./lib/explainer-service.js";
+import { getArtifactDefaults } from "./lib/artifact-defaults.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
@@ -30,6 +31,9 @@ import {
   restoreArtifact,
   REVIEW_STATUSES,
   setArtifactVisibility,
+  getArtifactSharing,
+  mergeArtifactSharing,
+  setArtifactSharing,
   setReviewStatus,
   toArtifactSummary,
   updateArtifact,
@@ -114,7 +118,7 @@ const nativeArtifactInputSchema = {
     visibility: {
       type: "string",
       enum: VISIBILITY_VALUES,
-      description: "In public server mode, 'public' allows anonymous reading, 'team' (default) requires a signed-in user, and 'private' is owner/admin only. Private server mode always requires owner/admin or explicit sharing."
+      description: "Omit to use the server's default visibility for new artifacts, which an administrator sets in Admin > Access ('team' unless configured; artifacty_info reports it). In public server mode, 'public' allows anonymous reading, 'team' requires a signed-in user, and 'private' is owner/admin only. Private server mode always requires owner/admin or explicit sharing. New artifacts may also be shared automatically with teams that the administrator chose."
     },
     relations: relationsInputSchema
   },
@@ -632,7 +636,7 @@ const tools = [
         visibility: {
           type: "string",
           enum: VISIBILITY_VALUES,
-          description: "In public server mode, 'public' allows anonymous reading, 'team' (default) requires a signed-in user, and 'private' is owner/admin only. Private server mode always requires owner/admin or explicit sharing. Prefer artifacty_set_visibility to change visibility on its own."
+          description: "Not applied by artifacty_update: a new version keeps the artifact's current visibility, and the server's default visibility for new artifacts does not apply. Use artifacty_set_visibility to change visibility."
         },
         relations: relationsInputSchema
       },
@@ -659,6 +663,54 @@ const tools = [
     },
     outputSchema: inlineSchema("ArtifactWithContent"),
     annotations: mutatingArtifactAnnotations
+  },
+  {
+    name: "artifacty_get_sharing",
+    title: "Get Artifact Sharing",
+    description: "Return the users and teams an artifact is shared with and each permission (read, comment, or edit). Requires the artifact's owner or an admin. Shares control access in private server mode; in public mode, visibility decides access.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "Artifact ID." } },
+      required: ["id"]
+    },
+    outputSchema: inlineSchema("ArtifactSharing"),
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: "artifacty_set_sharing",
+    title: "Set Artifact Sharing",
+    description: "Add or remove shares of an artifact and keep the rest. Each add entry sets that user or team to the given permission, which can lower an existing grant; without a permission, an existing share keeps its permission and a new share gets the server's default share permission. Pass replace instead of add and remove to set the complete share set, as the browser sharing form does. Requires the artifact's owner or an admin. Newly added users and team members get a shared-with-me notification.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Artifact ID." },
+        add: {
+          type: "object",
+          properties: {
+            users: { type: "array", items: { type: "object", properties: { id: { type: "string" }, permission: { type: "string", enum: ["read", "comment", "edit"] } }, required: ["id"] } },
+            teams: { type: "array", items: { type: "object", properties: { id: { type: "string" }, permission: { type: "string", enum: ["read", "comment", "edit"] } }, required: ["id"] } }
+          }
+        },
+        remove: {
+          type: "object",
+          properties: { userIds: { type: "array", items: { type: "string" } }, teamIds: { type: "array", items: { type: "string" } } }
+        },
+        replace: {
+          type: "object",
+          description: "The complete share set. Users and teams left out lose their share. Cannot be combined with add or remove.",
+          properties: {
+            userIds: { type: "array", items: { type: "string" } },
+            teamIds: { type: "array", items: { type: "string" } },
+            userPermissions: { type: "object", additionalProperties: { type: "string", enum: ["read", "comment", "edit"] } },
+            teamPermissions: { type: "object", additionalProperties: { type: "string", enum: ["read", "comment", "edit"] } }
+          },
+          required: ["userIds", "teamIds"]
+        }
+      },
+      required: ["id"]
+    },
+    outputSchema: inlineSchema("ArtifactSharing"),
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "artifacty_archive",
@@ -831,7 +883,16 @@ const tools = [
         supportedProtocolVersions: { type: "array", items: { type: "string" } },
         openApiUrl: { type: "string", format: "uri" },
         serverCommand: { type: "string" },
-        browserCommand: { type: "string" }
+        browserCommand: { type: "string" },
+        artifactDefaults: {
+          type: ["object", "null"],
+          description: "Defaults an administrator set for new artifacts: visibility when none is given, teams that new artifacts are shared with automatically, and the permission used when a share omits one.",
+          properties: {
+            visibility: { type: "string", enum: VISIBILITY_VALUES },
+            autoShareTeams: { type: "array", items: { type: "object", properties: { teamId: { type: "string" }, permission: { type: "string", enum: ["read", "comment", "edit"] } }, required: ["teamId", "permission"] } },
+            sharePermission: { type: "string", enum: ["read", "comment", "edit"] }
+          }
+        }
       },
       required: ["name", "store", "url", "transport", "mcpProtocolVersion"]
     },
@@ -1401,6 +1462,27 @@ async function callTool(context, name, args) {
     return toolResult(await withUrls(context, artifact));
   }
 
+  if (name === "artifacty_get_sharing") {
+    return toolResult(await getArtifactSharing(context.store, requireArg(args, "id"), { access: await mcpAccessContext(context), includePermissions: true }));
+  }
+
+  if (name === "artifacty_set_sharing") {
+    const id = requireArg(args, "id");
+    const access = await mcpAccessContext(context);
+    const options = { access, audit: mcpAuditContext(context) };
+    if (args.replace !== undefined) {
+      const replace = args.replace;
+      if (args.add !== undefined || args.remove !== undefined) throw Object.assign(new Error("Use either replace or add/remove, not both"), { code: "INVALID_INPUT", statusCode: 400 });
+      if (!replace || typeof replace !== "object" || Array.isArray(replace) || !Array.isArray(replace.userIds) || !Array.isArray(replace.teamIds)
+        || Object.keys(replace).some((key) => !["userIds", "teamIds", "userPermissions", "teamPermissions"].includes(key))) {
+        throw Object.assign(new Error("replace needs userIds and teamIds arrays, with optional userPermissions and teamPermissions"), { code: "INVALID_INPUT", statusCode: 400 });
+      }
+      await setArtifactSharing(context.store, id, { userIds: replace.userIds, teamIds: replace.teamIds, userPermissions: replace.userPermissions ?? {}, teamPermissions: replace.teamPermissions ?? {} }, options);
+      return toolResult(await getArtifactSharing(context.store, id, { access, includePermissions: true }));
+    }
+    return toolResult(await mergeArtifactSharing(context.store, id, { ...(args.add !== undefined ? { add: args.add } : {}), ...(args.remove !== undefined ? { remove: args.remove } : {}) }, options));
+  }
+
   if (name === "artifacty_archive" || name === "artifacty_restore") {
     const access = await mcpAccessContext(context);
     const artifact = name === "artifacty_archive"
@@ -1517,6 +1599,7 @@ async function callTool(context, name, args) {
       openApiUrl: `${publicBaseUrl}/openapi.json`,
       serverCommand: context.serverCommand,
       browserCommand: context.browserCommand,
+      artifactDefaults: await getArtifactDefaults(context.store).catch(() => null),
       embeddings: embeddingProvider ? { provider: embeddingProvider.name, model: embeddingProvider.model } : null
     });
   }
