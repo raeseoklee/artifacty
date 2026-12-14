@@ -47,8 +47,12 @@ export async function installSamples(store, { access, audit, catalog = sampleCat
       result.artifactIds.push(existing.id);
       continue;
     }
+    // Manuals keep the built-in team visibility and skip automatic team
+    // sharing: they are product help, not work that the defaults describe.
     const artifact = await createArtifact(store, {
+      visibility: "team",
       ...entry,
+      skipAutoShare: true,
       sourceAgent: "generic",
       access,
       audit,

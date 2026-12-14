@@ -6,6 +6,7 @@ import { parseCollection, resolveCollection, collectionContentForReader } from "
 import { importMermaidFlowchart } from "./lib/flowchart-import.js";
 import { createExplainerDraft } from "./lib/explainers.js";
 import { createSourceExplainer, explainerSourceVersion } from "./lib/explainer-service.js";
+import { getArtifactDefaults, getArtifactDefaultsState, setArtifactDefaults } from "./lib/artifact-defaults.js";
 import { runWithRequestContext } from "./lib/request-context.js";
 import { trustedProxyNetworks, clientAddress } from "./lib/trusted-proxies.js";
 import http from "node:http";
@@ -50,6 +51,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   setArtifactSharing,
+  mergeArtifactSharing,
   getSessionUser,
   getWebhook,
   importUsersFromCsv,
@@ -472,6 +474,9 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   }
   if (method === "GET" && pathname === "/assets/team-members.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "team-members.js"), headOnly, request);
+  }
+  if (method === "GET" && pathname === "/assets/artifact-defaults.js") {
+    return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "artifact-defaults.js"), headOnly, request);
   }
   if (method === "GET" && pathname === "/assets/category-organizer.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "category-organizer.js"), headOnly, request);
@@ -900,13 +905,18 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   }
   const browserAudit = { surface: "web", actor: currentUser?.email, userId: currentUser?.id };
   const adminAccessPage = async (extra = {}) => renderAdminAccessPage({
+    ...await (async () => {
+      const state = await getArtifactDefaultsState(store);
+      return { artifactDefaults: state.defaults, artifactDefaultsCorrupt: state.corrupt };
+    })(),
+    savedSection: url.searchParams.get("saved") || "",
     baseUrl, user: currentUser, mode: await getAccessMode(store),
     teams: await listTeams(store), users: await listUsers(store),
     networkPolicy: await getNetworkPolicy(store), pendingNetworkPolicy: await getPendingNetworkPolicy(store),
     shareLinkPolicy: await getShareLinkPolicy(store), currentIp: request.artifactyClientAddress,
     locale, currentPath, ...extra
   });
-  const adminAccessPaths = ["/admin/access", "/admin/access/preview", "/admin/access/network", "/admin/access/network/confirm", "/admin/access/network/rollback", "/admin/access/share-links", "/admin/teams", "/admin/samples/install", "/admin/samples/remove"];
+  const adminAccessPaths = ["/admin/access", "/admin/access/preview", "/admin/access/network", "/admin/access/network/confirm", "/admin/access/network/rollback", "/admin/access/share-links", "/admin/access/artifact-defaults", "/admin/teams", "/admin/samples/install", "/admin/samples/remove"];
   if (adminAccessPaths.includes(pathname) || /^\/admin\/teams\/[^/]+\/members$/.test(pathname)) {
     if (!currentUser) return sendRedirect(response, "/login");
     requireAdmin(currentUser);
@@ -938,6 +948,9 @@ async function handleScopedRequest({ request, response, store, host, port, secur
         await rollbackNetworkPolicy(store, body.id, options);
       } else if (pathname === "/admin/access/share-links") {
         await setShareLinkPolicy(store, { enabledInPrivate: body.enabledInPrivate === "on" || body.enabledInPrivate === "true" }, options);
+      } else if (pathname === "/admin/access/artifact-defaults") {
+        await setArtifactDefaults(store, artifactDefaultsFromForm(body), options);
+        return sendRedirect(response, localizedHref("/admin/access?saved=artifact-defaults#artifact-defaults", localeFromBodyOrUrl(body, url)));
       } else if (pathname === "/admin/samples/install") {
         await installSamples(store, options);
       } else if (pathname === "/admin/samples/remove") {
@@ -1045,8 +1058,10 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       const visible = preview.sections.reduce((sum, section) => sum + section.items.length, 0);
       collectionPreview = { userId: previewId, visible, total: visible + preview.unavailableCount, parentReadable: recipient ? report.users.find(user => user.id === previewId)?.permission !== "none" : report.anonymousRead };
     }
+    const artifactDefaults = await getArtifactDefaults(store);
     return sendHtml(response, renderArtifactSharingPage({
       baseUrl, user: currentUser, artifact, collectionPreview,
+      defaultSharePermission: artifactDefaults.sharePermission, autoShareTeams: artifactDefaults.autoShareTeams,
       sharing: await getArtifactSharing(store, sharingMatch[1], { access, includePermissions: true }),
       accessReport: report,
       networkPolicy: await getNetworkPolicy(store),
@@ -1663,11 +1678,13 @@ async function handleScopedRequest({ request, response, store, host, port, secur
 
   if (method === "GET" && pathname === "/collections/new") {
     const candidates = await listArtifacts(store, { access: accessContext(request, currentUser), limit: 200 });
-    return sendHtml(response, renderCollectionFormPage({ baseUrl, authToken, user: currentUser, candidates, locale, currentPath }), 200, headOnly);
+    const { visibility: defaultVisibility } = await getArtifactDefaults(store);
+    return sendHtml(response, renderCollectionFormPage({ baseUrl, authToken, user: currentUser, candidates, locale, currentPath, defaultVisibility }), 200, headOnly);
   }
 
   if (method === "GET" && pathname === "/new") {
-    return sendHtml(response, renderNewArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath }), 200, headOnly);
+    const { visibility: defaultVisibility } = await getArtifactDefaults(store);
+    return sendHtml(response, renderNewArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility }), 200, headOnly);
   }
 
   if (method === "POST" && pathname === "/new") {
@@ -1695,7 +1712,8 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   }
 
   if (method === "GET" && pathname === "/import") {
-    return sendHtml(response, renderImportArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath }), 200, headOnly);
+    const { visibility: defaultVisibility } = await getArtifactDefaults(store);
+    return sendHtml(response, renderImportArtifactPage({ baseUrl, authToken, user: currentUser, locale, currentPath, defaultVisibility }), 200, headOnly);
   }
 
   if (method === "POST" && pathname === "/import") {
@@ -2205,6 +2223,36 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     return sendJson(response, decorateArtifactUrls(await redactCollectionArtifact(store, artifact, accessContext(request, currentUser)), baseUrl));
   }
 
+  // Sharing for API tokens and sessions: GET reads the share set, PUT
+  // replaces it like the browser form, PATCH adds or removes some shares.
+  // Storage allows only the owner or an administrator.
+  const apiSharingMatch = /^\/api\/artifacts\/([^/]+)\/sharing$/.exec(pathname);
+  if (apiSharingMatch && ["GET", "HEAD", "PUT", "PATCH"].includes(method)) {
+    const id = apiSharingMatch[1];
+    const access = accessContext(request, currentUser);
+    if (method === "GET" || method === "HEAD") {
+      await requireApiScope(store, request, "read");
+      return sendJson(response, await getArtifactSharing(store, id, { access, includePermissions: true }), 200, headOnly);
+    }
+    // A browser that sends Origin must be on this server's exact origin.
+    assertBrowserFormOrigin(request);
+    await requireApiScope(store, request, "write");
+    await enforceRateLimit({ store, host, request, bucket: "write" });
+    const body = await readJsonBody(request);
+    const options = { access, audit: auditContext(request, "http-api") };
+    if (method === "PATCH") return sendJson(response, await mergeArtifactSharing(store, id, body, options));
+    if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some((key) => !["userIds", "teamIds", "userPermissions", "teamPermissions"].includes(key))
+      || !Array.isArray(body.userIds) || !Array.isArray(body.teamIds)) {
+      throw Object.assign(new Error("PUT needs userIds and teamIds arrays, with optional userPermissions and teamPermissions"), { statusCode: 400, code: "INVALID_INPUT" });
+    }
+    await setArtifactSharing(store, id, {
+      userIds: body.userIds, teamIds: body.teamIds,
+      userPermissions: body.userPermissions ?? {}, teamPermissions: body.teamPermissions ?? {}
+    }, options);
+    return sendJson(response, await getArtifactSharing(store, id, { access, includePermissions: true }));
+  }
+
   const apiOwnerMatch = /^\/api\/artifacts\/([^/]+)\/owner$/.exec(pathname);
   if (apiOwnerMatch && method === "POST") {
     assertLocalOrigin(request);
@@ -2589,12 +2637,25 @@ export async function readJsonBody(request, limitBytes = MAX_ARTIFACT_BYTES + 10
   }
 }
 
+// The defaults form submits one team select and one permission select per
+// row, in document order. Rows set to "No team" are dropped.
+function artifactDefaultsFromForm(body) {
+  const teamIds = [].concat(body.autoShareTeamId || []);
+  const permissions = [].concat(body.autoSharePermission || []);
+  return {
+    visibility: body.visibility,
+    sharePermission: body.sharePermission,
+    autoShareTeams: teamIds.map((teamId, index) => ({ teamId, permission: permissions[index] || body.sharePermission }))
+      .filter((entry) => entry.teamId)
+  };
+}
+
 export async function readFormBody(request, limitBytes = MAX_ARTIFACT_BYTES + 1024) {
   const raw = await readBody(request, limitBytes);
   const params = new URLSearchParams(raw);
   const body = Object.fromEntries(params.entries());
   // Sharing checkboxes submit repeated keys; scalar form fields keep their existing shape.
-  for (const key of ["userIds", "teamIds", "enabledLocales"]) {
+  for (const key of ["userIds", "teamIds", "enabledLocales", "autoShareTeamId", "autoSharePermission"]) {
     if (params.has(key)) body[key] = params.getAll(key);
   }
   return body;

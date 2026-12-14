@@ -18,7 +18,9 @@ export async function createSourceExplainer(store, input, options = {}) {
   return createArtifact(store, {
     title: input.title || `${source.title} — Interactive explanation`,
     content: JSON.stringify(explainer),
-    format: "explainer", artifactType: "document", visibility: "private",
+    // skipAutoShare: automatic team shares would grant the copy to teams
+    // that may not be able to read its source.
+    format: "explainer", artifactType: "document", visibility: "private", skipAutoShare: true,
     sourceAgent: input.sourceAgent || "artifacty", provenance: input.provenance, agentContext,
     metadata: { explainerSourceVersion: source.version.version, explainerSourceSha256: source.version.sha256 },
     relations: [{ toId: source.id, relation: "derived-from", metadata: { explainerSourceVersion: source.version.version, explainerSourceSha256: source.version.sha256 } }],
