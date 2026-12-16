@@ -132,7 +132,7 @@ ARTIFACTY_BOOTSTRAP_TOKEN="$(artifacty token --raw)"
 artifacty serve --host 10.0.0.50 --share-mode team --api-token "$ARTIFACTY_BOOTSTRAP_TOKEN" --mcp-http --foreground
 ```
 
-`http://10.0.0.50:8787/login`에서 첫 관리자 계정을 만들고 `/account`에서 개인 토큰을 발급하세요. 서버 터미널은 실행 상태로 두세요. 각 클라이언트의 Bash 터미널에서 토큰을 화면에 표시하지 않고 입력한 뒤 설정을 설치하세요.
+`http://10.0.0.50:8787/login`을 열고 **API 토큰** 입력란에 `$ARTIFACTY_BOOTSTRAP_TOKEN` 값을 입력한 뒤 첫 관리자 계정을 만드세요. 이 계정을 만들기 전까지는 브라우저 페이지에도 토큰이 필요합니다. 그다음 `/account`에서 개인 토큰을 발급하세요. 서버 터미널은 실행 상태로 두세요. 각 클라이언트의 Bash 터미널에서 토큰을 화면에 표시하지 않고 입력한 뒤 설정을 설치하세요.
 
 ```bash
 read -r -s -p "Personal API token: " ARTIFACTY_PERSONAL_TOKEN
@@ -351,7 +351,7 @@ Artifacty는 메타데이터를 `artifacty.sqlite`에 저장합니다. 일반적
 
 `full` 범위 백업은 사용자와 비밀번호 해시, API 토큰 해시(원문 토큰 제외), 감사 로그, 아티팩트 관계, Webhook도 포함합니다. `artifacty backup --full`, 다운로드의 `?scope=full`, 또는 `/admin/backup`의 범위 선택기로 지정합니다. Webhook 비밀키는 내보내지 않습니다. 복원된 Webhook은 비활성 상태이며 비밀키를 다시 발급해야 합니다. 세션도 내보내지 않습니다.
 
-`full` 번들을 복원하려면 명시적으로 확인해야 합니다. API에서는 `confirm: "replace-all"`, CLI에서는 `--confirm replace-all`, 브라우저에서는 확인 체크박스를 사용합니다. 대상 저장소에 사용자가 이미 있으면 `forceUsers`/`--force-users`도 지정해야 합니다. 의도치 않게 기존 계정을 병합하거나 덮어쓰는 일을 막기 위한 조건입니다. 이 기능 이전에 만든 번들(`bundleVersion`/`scope` 헤더 없음)도 복원할 수 있으며, 항상 아티팩트 전용으로 처리합니다. 대규모 마이그레이션이나 스크립트 기반 서버 이전에는 `artifacty backup --full`과 `artifacty import-store --file ./artifacty-backup.json --confirm replace-all`을 사용하세요.
+`full` 번들을 복원하려면 명시적으로 확인해야 합니다. API에서는 `confirm: "replace-all"`, CLI에서는 `--confirm replace-all`, 브라우저에서는 확인 체크박스를 사용합니다. 대상 저장소에 사용자가 이미 있으면 `forceUsers`/`--force-users`도 지정해야 합니다. 의도치 않게 기존 계정을 병합하거나 덮어쓰는 일을 막기 위한 조건입니다. 이 기능 이전에 만든 번들(`bundleVersion`/`scope` 헤더 없음)도 복원할 수 있으며, 항상 아티팩트 전용으로 처리합니다. 복원은 저장소를 바꾸기 전에 모든 아티팩트 항목을 검증합니다. 아티팩트 ID가 잘못되면 `INVALID_BACKUP_ARTIFACT_ID`로 실패합니다. 기록된 버전 경로가 같은 아티팩트와 버전의 `artifacts/<id>/v<n>.<ext>`가 아니면 `INVALID_BACKUP_PATH`로 실패합니다. ID 중복, 잘못된 버전 번호, 지원하지 않는 형식은 `INVALID_BACKUP`으로 실패합니다. 기록된 경로로 파일을 쓰지 않으며, 각 버전 파일의 경로는 아티팩트 ID, 버전 번호, 형식으로 다시 만듭니다. 대규모 마이그레이션이나 스크립트 기반 서버 이전에는 `artifacty backup --full`과 `artifacty import-store --file ./artifacty-backup.json --confirm replace-all`을 사용하세요.
 
 로컬 Node SQLite 빌드가 FTS5를 지원하면 검색에 SQLite FTS5 인덱스를 사용합니다. 최신 버전 본문, 제목, 태그, 생성 에이전트, 아티팩트 유형, 형식, 메타데이터 요약을 검색합니다. FTS5가 없으면 메타데이터 검색을 사용합니다. 저장소를 재색인하거나 검사하려면 다음을 실행하세요.
 
@@ -688,7 +688,7 @@ UI 조작 요소는 Bootstrap 5.3.9의 폼, 버튼, 버튼 그룹만 선택해 �
 
 관리자의 현재 접속 주소를 제외한 목록은 저장할 수 없습니다. 브라우저 변경은 **120초** 동안 임시 적용됩니다. 접속이 정상인지 확인해 확정하거나 이전 설정으로 되돌리세요. 기한 안에 확정하지 않으면 다음 정책 검사 전에 이전 설정으로 돌아갑니다. 서버를 재시작해도 이 동작은 유지됩니다. 확정 대기 중에는 다른 변경을 막습니다. 접근 모드는 적용 전에 익명으로 읽을 수 있게 될 아티팩트 수를 미리 보여줍니다.
 
-주소 검사는 IPv4-mapped IPv6를 포함한 실제 TCP 연결 상대를 기준으로 합니다. `X-Forwarded-For`, `Forwarded`는 신뢰하지 않습니다. 리버스 프록시 뒤에서는 프록시가 연결 상대이므로 최종 사용자 IP 제한은 프록시에서 적용하세요. 로컬 stdio MCP와 CLI에는 HTTP 접속 IP가 없으므로 네트워크 허용 목록이 적용되지 않습니다.
+주소 검사는 IPv4-mapped IPv6를 포함한 실제 TCP 연결 상대를 기준으로 합니다. `Forwarded`는 신뢰하지 않습니다. `X-Forwarded-For`는 연결 상대가 `ARTIFACTY_TRUSTED_PROXIES`에 있을 때만 읽으며, 이때는 이 헤더의 클라이언트 주소로 검사합니다. 신뢰 프록시 목록이 없으면 리버스 프록시 뒤에서는 프록시가 연결 상대이므로 최종 사용자 IP 제한은 프록시에서 적용하세요. 자세한 내용은 [네트워크 공유](docs/ko/network-sharing.md#리버스-프록시와-감사-접속-주소)를 참고하세요. 로컬 stdio MCP와 CLI에는 HTTP 접속 IP가 없으므로 네트워크 허용 목록이 적용되지 않습니다.
 
 전체 백업에는 모드, 네트워크 설정, 팀, 구성원, 공유 권한, 알림함 항목이 포함됩니다. 확정 대기 중인 네트워크 상태와 공유 링크 토큰은 내보내지 않습니다. 아티팩트 전용 복원은 공유 권한을 복원하지 않으며, 기존 권한을 대체한다면 확인이 필요합니다. 프라이빗 서버에 전체 백업을 복원하면 백업이 퍼블릭이었더라도 프라이빗을 유지하고 기존 네트워크 정책도 보존합니다.
 
@@ -730,21 +730,26 @@ artifacty samples remove
 - 계정이 하나라도 있으면 아티팩트는 `visibility`(`public`, `team`, `private`. 생략하면 관리자가 정한 기본값을 적용하며, 따로 설정하지 않았다면 `team`)와 `ownerUserId`를 사용합니다. 퍼블릭 서버 모드에서 `public`은 익명 읽기 전용 접근, `team`은 인증된 접근, `private`은 소유자·관리자 접근을 허용합니다. 쓰기와 소유자 관리 작업은 권한을 확인합니다. 프라이빗 모드에서는 명시적인 공유로 접근을 제어합니다. 제한된 조회에는 존재 여부를 숨기기 위해 404를 반환합니다. 계정이 없는 단일 사용자 모드는 별도의 로컬 동작입니다. 공개 범위·소유권 변경에는 `POST /api/artifacts/:id/visibility`, `POST /api/artifacts/:id/owner`, `artifacty visibility <id> private|team|public`, `artifacty_set_visibility`를 사용합니다. 소유자와 관리자는 `GET`, `PUT`, `PATCH /api/artifacts/:id/sharing` 또는 `artifacty_get_sharing`, `artifacty_set_sharing`으로 공유를 관리합니다.
 - HTTP와 HTTP MCP 요청은 `(token or user or remote address, bucket)` 조합(토큰·사용자·원격 주소 중 하나와 버킷)별로 고정된 1분 구간에서 횟수를 제한합니다. `write`는 변경 경로에 기본 분당 120회(`ARTIFACTY_RATE_WRITE_PER_MIN`), `auth`는 `/login`에 주소별 분당 10회(`ARTIFACTY_RATE_AUTH_PER_MIN`), `search`는 `GET /api/artifacts?q=`에 분당 300회(`ARTIFACTY_RATE_SEARCH_PER_MIN`)입니다. 루프백 바인딩에서는 `ARTIFACTY_RATE_LIMIT=always`가 없으면 비활성화하며, `ARTIFACTY_RATE_LIMIT=off`이면 항상 비활성화합니다. 한도를 넘으면 `429`, `Retry-After` 헤더, `code: "rate_limited"`를 반환하고 빈도를 제한한 `rate-limited` 감사 로그를 남깁니다.
 - localhost 외부에 바인딩하려면 `ARTIFACTY_SHARE_MODE=lan` 또는 `team`과 `ARTIFACTY_API_TOKEN`이 모두 필요합니다.
+- `ARTIFACTY_API_TOKEN`을 설정했고 사용자 계정이 없으면 `/login`의 첫 관리자 생성 폼에 그 토큰을 입력해야 합니다. 첫 관리자를 만들기 전까지는 브라우저 페이지, 원본 콘텐츠, 렌더러 프레임에도 토큰이 필요합니다. 올바른 `?token=`으로 페이지를 열면 계속 탐색할 수 있도록 읽기 전용 `HttpOnly` 쿠키 `artifacty_read`(토큰에서 만든 값, 7일, `SameSite=Lax`)를 설정합니다. 이 쿠키로는 API, MCP, 쓰기 권한을 얻을 수 없습니다. [네트워크 공유](docs/ko/network-sharing.md#api-토큰을-설정한-서버의-첫-관리자)를 참고하세요.
+- 모든 HTTP 요청은 허용된 호스트 이름을 사용해야 합니다. 이 검사는 DNS 리바인딩으로부터 로컬 서버를 보호합니다. 기본적으로 IP 주소, `localhost`와 `*.localhost`, 바인딩 호스트, `ARTIFACTY_URL`의 호스트를 허용하며, 루프백 이외의 주소에 바인딩하면 컴퓨터의 호스트 이름과 `<이름>.local`도 허용합니다. 다른 이름은 `ARTIFACTY_ALLOWED_HOSTS`로 추가하세요. 그 밖의 이름에는 `403`과 `code: "HOST_NOT_ALLOWED"`를 반환합니다. [네트워크 공유](docs/ko/network-sharing.md#허용-호스트-이름)를 참고하세요.
+- `/account/password`에서 자신의 비밀번호를 바꾸면 다른 브라우저 세션은 모두 로그아웃됩니다. 비밀번호를 바꾼 세션은 로그인 상태를 유지합니다. 개인 API 토큰은 계속 유효하므로, 필요하면 `/account`에서 따로 폐기하세요.
 - 외부 공유는 신뢰할 수 있는 LAN이나 VPN 세션을 위한 기능입니다. `0.0.0.0`보다 특정 인터페이스 IP를 사용하고 React 렌더링은 비활성화하세요. [네트워크 공유](docs/ko/network-sharing.md)를 참고하세요.
 - Artifacty는 TLS를 직접 처리하지 않으므로 외부 바인딩 시 시작 경고를 표시합니다.
-- 저장 전에 일반적인 API 키와 개인키 패턴을 탐지합니다. 의도적인 예외에만 `--allow-secrets` 또는 `ARTIFACTY_ALLOW_SECRETS=true`를 사용하세요.
+- 저장 전에 일반적인 API 키와 개인키 패턴을 탐지합니다. 번들 아티팩트는 번들 JSON 전체와 함께 base64로 저장한 `files[].content`, `assets[].data`를 디코딩한 내용도 검사합니다. 의도적인 예외에만 `--allow-secrets`, `allowSecrets` 입력 플래그, `ARTIFACTY_ALLOW_SECRETS=true`를 사용하세요. 아티팩트 메타데이터로는 비밀정보 저장을 허용할 수 없습니다. 호출자가 보낸 `metadata.secretScan.allowSecrets`는 무시하며, `metadata.secretScan`은 Artifacty의 검사 결과로 대체합니다.
+- `ARTIFACTY_API_TOKEN`이 들어 있는 MCP 클라이언트 설정 파일과 생성한 서비스 정의 파일은 소유자만 읽고 쓸 수 있는 `0600` 권한으로 기록합니다. 토큰이 이미 들어 있는 설정을 다시 설치해도 그룹과 기타 사용자의 권한을 제거합니다. 설치 도구는 파일을 원자적으로 교체합니다. 심볼릭 링크는 본인이 소유한 일반 파일을 가리킬 때만 따라가며, 그 밖의 링크는 `UNSAFE_CONFIG_PATH`로 거부합니다.
 - 생성, 수정, 조회, 가져오기, 아카이브, 복원, 내용이 바뀌지 않은 브라우저 저장, 관리자 버전 복구·삭제는 SQLite에 감사 이벤트를 남깁니다. 게시자 정보가 없는 기존 아티팩트는 첫 `create` 또는 `import` 감사 이벤트의 주체로 가능한 범위에서 보완합니다.
 - CodeMirror 편집기·뷰어와 렌더러 자산은 공개 CDN 대신 허용 목록에 있는 로컬 npm 의존성에서 제공합니다. JavaScript 자산 경로는 `Origin: null`에 `Access-Control-Allow-Origin: null`로 응답합니다. 샌드박스 iframe이 `allow-same-origin` 없이 로컬 ESM을 가져올 수 있습니다.
-- 데이터를 변경하는 HTTP 경로는 서버와 출처가 다른 브라우저 요청을 거부합니다.
+- 데이터를 변경하는 HTTP 경로는 이 서버와 스킴, 호스트, 포트가 모두 같은 출처의 브라우저 요청만 허용합니다. 다른 `localhost` 포트의 페이지는 `NON_LOCAL_ORIGIN`으로 거부합니다. 스크립트나 에이전트처럼 `Origin` 헤더가 없는 요청은 허용하지만, `Sec-Fetch-Site`가 cross-site 또는 same-site 요청임을 알리면 거부합니다.
 - HTML은 샌드박스 iframe에서 렌더링합니다. 문서 안 링크(`#id`)는 프레임을 이동시키지 않고 뷰어 페이지에 해당 위치로 스크롤하도록 요청합니다. `srcdoc` 프레임은 이런 링크를 Artifacty 주소 기준으로 해석해서, 세션 쿠키 없이 그 주소를 불러오기 때문입니다.
-- SVG는 스크립트가 없는 샌드박스 iframe에서 렌더링하며, 뷰어에서 `<script>`, `on*` 속성, `javascript:` 링크를 제거합니다. 원본 소스는 바꾸지 않습니다.
+- SVG는 스크립트를 차단하는 정책(`script-src 'none'`)이 적용된 샌드박스 iframe에서 렌더링합니다. 추가 보호 조치로 뷰어는 `<script>` 요소와 `on*` 속성의 이름을 동작하지 않는 이름으로 바꾸고, `javascript:` 링크 대상을 `about:invalid#`로 바꿉니다. 원본 소스는 바꾸지 않습니다.
+- `/artifacts/:id/raw`와 공유 링크의 원본 콘텐츠에는 스크립트를 차단하는 `sandbox` 콘텐츠 보안 정책을 붙여 제공합니다. HTML 콘텐츠(`text/html`, `application/xhtml+xml`)는 렌더링된 페이지가 아니라 `text/plain` 소스로 반환합니다. 렌더링된 화면은 아티팩트 뷰어에서 확인하세요. 버전의 콘텐츠 유형으로 HTML, SVG, XML, JavaScript처럼 브라우저가 실행하거나 해석하는 유형을 지정해도, 그 유형이 해당 형식에 속하지 않으면 형식의 기본 유형으로 저장하고 제공합니다. 예를 들어 Markdown 버전은 `text/html`로 제공하지 않습니다.
 - Mermaid는 로컬에 포함된 Mermaid 패키지를 사용하며 `allow-same-origin`이 없는 샌드박스 iframe에서 렌더링합니다.
 - React는 기본적으로 소스만 표시합니다. `ARTIFACTY_ENABLE_REACT_RENDERER=true`이면 JSX 변환을 허용하는 프레임 전용 CSP와 샌드박스에서 실행합니다.
 - SARIF는 결과 요약을 제한된 범위로 렌더링하고 서식을 정리한 전체 JSON을 원본 소스 상세 패널에 표시합니다. 클라이언트에서는 수준(error/warning/note) 필터, 규칙 ID 텍스트 필터, 수준·규칙·위치 정렬을 추가합니다. 점진적 향상 방식이므로 JavaScript 없이도 서버 출력은 올바르게 보입니다.
-- CSV는 크기를 제한하고 내용을 이스케이프한 표로 표시하며 `/raw`는 원문을 유지합니다. 머리글을 클릭하면 숫자를 고려해 열을 정렬하며, 열별 포함 문자열 필터와 표시 행 수를 제공합니다.
+- CSV는 크기를 제한하고 내용을 이스케이프한 표로 표시하며 `/raw`는 원문을 유지합니다. `format=csv` 내보내기에서는 `=`, `+`, `-`, `@`, 탭, 캐리지 리턴으로 시작하는 셀 앞에 `'`를 붙여, 스프레드시트 프로그램이 수식이 아닌 텍스트로 표시하게 합니다. `-1.5` 같은 일반 숫자는 그대로 둡니다. `+82-10-1234`, `@alice` 같은 값에도 `'`를 붙이므로, 내보낸 CSV를 다시 가져오면 저장된 아티팩트와 다를 수 있습니다. 바뀌지 않은 원문은 `/raw`로 받으세요. 머리글을 클릭하면 숫자를 고려해 열을 정렬하며, 열별 포함 문자열 필터와 표시 행 수를 제공합니다.
 - `GET /artifacts/:id/export?format=csv&sort=<col>&dir=asc|desc&filter=<col>:<text>[,...]`와 `GET /artifacts/:id/export?format=sarif&level=error,warning&rule=<text>`는 저장된 원본을 다시 파싱합니다(`/raw` 자체를 사용하지 않음). 필터·정렬을 적용한 새 파일을 `Content-Disposition: attachment`로 스트리밍하며 아티팩트 최대 바이트 크기로 제한합니다. 잘못된 매개변수는 400과 `code: "invalid_export"`를 반환합니다.
 - image와 video는 base64 미디어를 내부에 저장하고 안전하게 미리보기하며 `/raw`에서 바이트로 디코딩합니다.
-- Markdown의 fenced 코드 블록은 클라이언트의 CodeMirror 읽기 전용 구문 강조를 사용합니다. 서버 출력은 이스케이프한 일반 HTML이므로 JavaScript 없이도 작동합니다. ```mermaid``` 블록은 전체 Mermaid 아티팩트와 같은 샌드박스 iframe으로 표시합니다. 다이어그램마다 필요할 때 iframe을 만들며 `ARTIFACTY_MAX_INLINE_DIAGRAMS`(기본 20개)로 제한하고 나머지는 이스케이프된 코드로 둡니다. 작업 목록은 비활성 체크박스, 표는 가로 스크롤 컨테이너로 표시합니다. Markdown 내부 HTML은 항상 이스케이프합니다.
+- Markdown의 fenced 코드 블록은 클라이언트의 CodeMirror 읽기 전용 구문 강조를 사용합니다. 서버 출력은 이스케이프한 일반 HTML이므로 JavaScript 없이도 작동합니다. ```mermaid``` 블록은 전체 Mermaid 아티팩트와 같은 샌드박스 iframe으로 표시합니다. 다이어그램마다 필요할 때 iframe을 만들며 `ARTIFACTY_MAX_INLINE_DIAGRAMS`(기본 20개)로 제한하고 나머지는 이스케이프된 코드로 둡니다. 작업 목록은 비활성 체크박스, 표는 가로 스크롤 컨테이너로 표시합니다. Markdown 내부 HTML은 항상 이스케이프합니다. Markdown 링크는 `http`, `https`, `mailto`, 상대 URL만, 이미지는 `http`, `https`, 상대 URL만 사용할 수 있습니다. 다른 스킴을 사용한 링크나 이미지는 일반 텍스트로 표시합니다.
 - notebook(`.ipynb`)은 원본 JSON을 그대로 저장합니다. 셀은 순서대로 표시하며 Markdown 셀은 같은 Markdown 처리 과정을 사용하고, 코드 셀은 실행 횟수와 구문 강조된 이스케이프 소스를 보여줍니다. 출력은 `text/plain`, `text/markdown`, `image/png`, `image/jpeg`, `image/svg+xml`(스크립트 없는 샌드박스 iframe), `text/html`(샌드박스 iframe)만 지원합니다. 다른 MIME 유형은 자리표시자로 대체합니다. 출력이 2 MB를 넘으면 잘림 안내를 표시합니다. 처음 500개 셀까지만 렌더링합니다.
 - 아티팩트 내용은 여전히 신뢰할 수 없는 데이터로 취급하세요. 에이전트에 다시 전달할 때는 원본 보기를 사용하세요.
 - npm 릴리스는 lint, 테스트, smoke 검사를 통과한 뒤 GitHub Actions의 OIDC Trusted Publishing으로 게시합니다.
@@ -770,6 +775,7 @@ Artifacty가 읽는 모든 `ARTIFACTY_*` 변수를 아래에 정리했습니다.
 | `ARTIFACTY_UPGRADE_BACKUP_KEEP` | 보관할 자동 업그레이드 스냅샷 수. 1–1000의 정수 | `3` |
 | `ARTIFACTY_URL` | 공개 URL 재정의. 미설정 시 CLI/MCP가 마지막 서버 URL 사용 | — |
 | `ARTIFACTY_TRUSTED_PROXIES` | 쉼표 또는 줄바꿈으로 구분한 신뢰 프록시 IP/CIDR. 미설정 시 전달 헤더를 무시합니다. | 미설정 |
+| `ARTIFACTY_ALLOWED_HOSTS` | `Host` 헤더에서 추가로 허용할 호스트 이름(쉼표 또는 공백으로 구분). 점으로 시작하는 항목(`.example.com`)은 하위 도메인도 허용하고, `*`는 검사를 끕니다. IP 주소, `localhost`, 바인딩 호스트, `ARTIFACTY_URL`의 호스트는 항상 허용합니다. | 미설정 |
 | `ARTIFACTY_HOST` | HTTP 서버의 바인딩 호스트 | `127.0.0.1` |
 | `ARTIFACTY_PORT` | HTTP 서버의 바인딩 포트 | `8787` |
 | `ARTIFACTY_MCP_URL` | 브리지 모드의 중앙 MCP HTTP 엔드포인트 | — |

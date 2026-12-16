@@ -43,7 +43,10 @@ function assert(condition, message) {
 
 await waitForHealth();
 
-let editorResponse = await fetch(`${url}/new`);
+// With a token and no accounts, browser pages need the token (or a session).
+let editorResponse = await fetch(`${url}/new`, { redirect: "manual" });
+assert(editorResponse.status === 303, `expected editor page without a token to redirect to sign-in, got ${editorResponse.status}`);
+editorResponse = await fetch(`${url}/new`, { headers: { "x-artifacty-token": token } });
 assert(editorResponse.status === 200, `expected editor page status 200, got ${editorResponse.status}`);
 let editorPage = await editorResponse.text();
 assert(editorPage.includes("/assets/editor.js"), "editor page missing CodeMirror script");
@@ -73,6 +76,22 @@ response = await fetch(`${url}/api/artifacts`, {
 assert(response.status === 201, `expected create status 201, got ${response.status}`);
 const created = await response.json();
 assert(created.id && created.rawUrl, "create response missing artifact URLs");
+
+response = await fetch(created.rawUrl);
+assert(response.status === 401, `expected raw bytes without a token to return 401, got ${response.status}`);
+response = await fetch(created.rawUrl, { headers: { "x-artifacty-token": token } });
+assert(response.status === 200, `expected raw status 200, got ${response.status}`);
+assert(/sandbox/.test(response.headers.get("content-security-policy") || ""), "raw response missing sandbox CSP");
+
+const { request: httpRequest } = await import("node:http");
+const rebindStatus = await new Promise((resolve, reject) => {
+  const target = new URL(`${url}/health`);
+  httpRequest({ hostname: target.hostname, port: target.port, path: target.pathname, headers: { host: `rebind.example.test:${target.port}` } }, (res) => {
+    res.resume();
+    resolve(res.statusCode);
+  }).on("error", reject).end();
+});
+assert(rebindStatus === 403, `expected an unknown Host to return 403, got ${rebindStatus}`);
 
 const fakeGithubToken = ["ghp", "abcdefghijklmnopqrstuvwxyz123456"].join("_");
 response = await fetch(`${url}/api/artifacts`, {

@@ -1786,19 +1786,33 @@ test("bundle document assets: secret scanning skips binary file content but stil
   try {
     const store = createStore({ home });
 
-    // A secret-shaped string sitting in a *binary* file entry's content must
-    // not trip the scanner: binary entries are excluded from secret
-    // scanning entirely, regardless of what their content decodes to.
+    // A key-shaped run that occurs by chance inside valid standard base64
+    // binary data must not trip the scanner.
     const allowed = await createArtifact(store, {
       title: "Binary bundle with a secret-shaped payload",
       artifactType: "bundle",
       format: "json",
       sourceAgent: "test",
       content: bundleContent({
-        files: [{ path: "notes.pdf", contentType: "application/pdf", encoding: "base64", content: `sk-ant-${"x".repeat(30)}` }]
+        files: [{ path: "notes.pdf", contentType: "application/pdf", encoding: "base64", content: `AIza${"x".repeat(32)}` }]
       })
     });
     assert.equal(allowed.artifactType, "bundle");
+
+    // A plain-text secret labeled as base64 is not valid standard base64,
+    // so the whole-content scan still catches it.
+    await assert.rejects(
+      () => createArtifact(store, {
+        title: "Bundle with a plain secret in a binary entry",
+        artifactType: "bundle",
+        format: "json",
+        sourceAgent: "test",
+        content: bundleContent({
+          files: [{ path: "notes.pdf", contentType: "application/pdf", encoding: "base64", content: `sk-ant-${"x".repeat(30)}` }]
+        })
+      }),
+      (error) => error.code === "SECRET_DETECTED"
+    );
 
     // A secret embedded in a *text* file entry's content must still be
     // caught.

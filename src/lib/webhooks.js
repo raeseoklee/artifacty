@@ -53,6 +53,50 @@ export function assertPublicWebhookUrl(rawUrl, options = {}) {
   return parsed;
 }
 
+/**
+ * Returns a form of a webhook URL that is safe to keep in the audit log.
+ * Many webhook receivers (chat services, automation tools) put the
+ * credential in the path or query, so only the scheme, host, and port are
+ * kept. User information is always dropped.
+ */
+export function redactWebhookUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) {
+    return rawUrl;
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return "[redacted]";
+  }
+  const hasDetails = (parsed.pathname && parsed.pathname !== "/") || parsed.search || parsed.hash;
+  return `${parsed.protocol}//${parsed.host}${hasDetails ? "/[redacted]" : "/"}`;
+}
+
+/**
+ * Removes webhook URL secrets from audit metadata: the `url` field and any
+ * copy of the full URL inside other string fields (for example a delivery
+ * error message).
+ */
+export function redactWebhookAuditMetadata(metadata, rawUrl = metadata?.url) {
+  if (!metadata || typeof metadata !== "object") {
+    return metadata;
+  }
+  const redacted = { ...metadata };
+  if (typeof redacted.url === "string") {
+    redacted.url = redactWebhookUrl(redacted.url);
+  }
+  if (typeof rawUrl === "string" && rawUrl) {
+    const replacement = redactWebhookUrl(rawUrl);
+    for (const [key, value] of Object.entries(redacted)) {
+      if (key !== "url" && typeof value === "string" && value.includes(rawUrl)) {
+        redacted[key] = value.split(rawUrl).join(replacement);
+      }
+    }
+  }
+  return redacted;
+}
+
 function invalidWebhookUrl(message) {
   return Object.assign(new Error(message), { code: "INVALID_WEBHOOK_URL", statusCode: 400 });
 }
@@ -218,14 +262,45 @@ function isDisallowedIpv6Host(hostname) {
   if ((groups[0] & 0xfe00) === 0xfc00) {
     return true; // fc00::/7 unique local
   }
-  if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0xffff) {
+  if ((groups[0] & 0xffc0) === 0xfec0) {
+    return true; // fec0::/10 deprecated site-local
+  }
+  if ((groups[0] & 0xff00) === 0xff00) {
+    return true; // ff00::/8 multicast
+  }
+  const embeddedIpv4 = (high, low) => ((high >>> 0) * 65536) + (low & 0xffff);
+  const leadingZeroGroups = (count) => groups.slice(0, count).every((value) => value === 0);
+  if (leadingZeroGroups(5) && groups[5] === 0xffff) {
     // IPv4-mapped ::ffff:0:0/96 - validate the embedded IPv4 address too.
-    const byte0 = (groups[6] >>> 8) & 0xff;
-    const byte1 = groups[6] & 0xff;
-    const byte2 = (groups[7] >>> 8) & 0xff;
-    const byte3 = groups[7] & 0xff;
-    const ipv4Value = ((byte0 * 256 + byte1) * 256 + byte2) * 256 + byte3;
-    return isDisallowedIpv4Int(ipv4Value);
+    return isDisallowedIpv4Int(embeddedIpv4(groups[6], groups[7]));
+  }
+  if (leadingZeroGroups(6)) {
+    // Deprecated IPv4-compatible ::a.b.c.d (::/96). Some stacks still route
+    // it to the embedded IPv4 address, and no public service needs it.
+    return true;
+  }
+  if (leadingZeroGroups(4) && groups[4] === 0xffff && groups[5] === 0) {
+    // IPv4-translated ::ffff:0:a.b.c.d (RFC 2765 SIIT).
+    return isDisallowedIpv4Int(embeddedIpv4(groups[6], groups[7]));
+  }
+  if (groups[0] === 0x64 && groups[1] === 0xff9b) {
+    if (groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) {
+      // Well-known NAT64 prefix 64:ff9b::/96 reaches the embedded IPv4.
+      return isDisallowedIpv4Int(embeddedIpv4(groups[6], groups[7]));
+    }
+    if (groups[2] === 1) {
+      return true; // 64:ff9b:1::/48 local-use NAT64 (RFC 8215)
+    }
+  }
+  if (groups[0] === 0x2002) {
+    // 6to4 2002:a.b.c.d::/48 relays to the embedded IPv4 address.
+    return isDisallowedIpv4Int(embeddedIpv4(groups[1], groups[2]));
+  }
+  if (groups[0] === 0x2001 && groups[1] === 0) {
+    // Teredo 2001::/32: the server address is in groups 2-3 and the client
+    // address is stored bit-inverted in groups 6-7.
+    return isDisallowedIpv4Int(embeddedIpv4(groups[2], groups[3])) ||
+      isDisallowedIpv4Int(embeddedIpv4(groups[6] ^ 0xffff, groups[7] ^ 0xffff));
   }
   return false;
 }

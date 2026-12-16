@@ -1,7 +1,7 @@
 [English](../mcp-public-api.md) | 한국어
 
 <!-- 번역 기준: 9e73a9f -->
-<!-- 문장·의미 대조: 2026-10-20, 영문 동시 개정본 기준 -->
+<!-- 문장·의미 대조: 2026-12-16, 영문 동시 개정본 기준 -->
 <!-- 컬렉션·카테고리·작성 이력 문서 대조: 2026-10-30 영문 동시 개정본 -->
 
 # MCP 공개 API
@@ -58,8 +58,8 @@ Artifacty의 MCP 서버는 에이전트 간 연동을 위한 기본 인터페이
 - `artifacty_resolve_comment`: 댓글(`id`, `commentId`)을 해결 상태로 표시합니다.
 - `artifacty_set_review_status`: 아티팩트(`id`)의 `status`를 `none`, `pending`, `changes-requested`, `approved` 중 하나로 설정합니다. 사용자 계정이 하나라도 있으면 아티팩트 소유자 또는 관리자여야 합니다. `approved` 이후 새 버전이 추가되면 자동으로 `pending`으로 되돌리고, 해당 수정의 감사 메타데이터에 기록합니다.
 - `artifacty_diff`: `id`와 선택적인 `from`/`to`로 아티팩트의 두 버전을 비교합니다. 기본값은 `to` = 최신 버전, `from` = `to - 1`입니다. `view`는 `structured` 또는 `lines`입니다. JSON 계열 형식인 `json`, `sarif`, `csv`, `notebook`, `bundle`에서는 `structured`가 기본값이고, 그 외에는 `lines`가 기본값입니다. `content[].text`에 간결한 unified diff 텍스트를 반환하고, `structuredContent`에 구조화된 diff를 반환합니다. 구조화된 결과에는 JSON 경로 항목, CSV 행·셀 항목, 단어 단위 강조 범위가 포함된 줄 항목, 번들의 파일별 항목이 들어갑니다. 결과 수는 `ARTIFACTY_MAX_DIFF_ENTRIES`로 제한하며 기본값은 5000입니다. 한도에 도달하면 `structuredContent.structuredDiff.truncated`를 설정합니다.
-- `artifacty_audit`: 감사 이벤트 목록을 조회합니다.
-- `artifacty_info`: 저장소, 브라우저 URL, 전송 방식, 프로토콜 정보를 반환합니다. 의미 검색용 임베딩 제공자의 설정 여부를 알리는 `embeddings: { provider, model } | null`도 포함합니다. 관리자가 정한 새 아티팩트와 공유의 기본값은 `artifactDefaults: { visibility, autoShareTeams: [{ teamId, permission }], sharePermission, mcpShareConfirmation } | null`로 알려 주며, 팀은 ID로만 표시합니다.
+- `artifacty_audit`: 감사 이벤트 목록을 조회합니다. `GET /api/audit`와 같은 규칙을 따릅니다. 아티팩트와 관계없는 저장소 전체 기록(로그인, 사용자, 토큰, Webhook, 설정)은 `admin` 범위가 있는 관리자 인증 정보에만 반환합니다. 다른 호출자는 읽을 수 있는 아티팩트의 이력만 받습니다. 개인 API 토큰 없이 연결한 로컬 stdio는 로컬 운영자로 취급하므로 `artifacty audit`처럼 전체 기록을 받습니다. Webhook 기록에는 Webhook URL의 스킴, 호스트, 포트만 표시합니다.
+- `artifacty_info`: 저장소 경로, 브라우저 URL, 전송 방식, 프로토콜 정보를 반환합니다. 절대 경로인 `store`는 로컬 stdio에서만 반환하며, stdio 브리지를 거치는 경우를 포함해 HTTP MCP에서는 이 필드를 생략합니다. 의미 검색용 임베딩 제공자의 설정 여부를 알리는 `embeddings: { provider, model } | null`도 포함합니다. 관리자가 정한 새 아티팩트와 공유의 기본값은 `artifactDefaults: { visibility, autoShareTeams: [{ teamId, permission }], sharePermission, mcpShareConfirmation } | null`로 알려 주며, 팀은 ID로만 표시합니다.
 - `artifacty_wait`: `{ artifactId?, tag?, type?, timeoutMs }`로 필터와 대기 시간을 지정합니다. `timeoutMs` 동안 필터와 일치하는 첫 변경 이벤트를 기다리며, 기본값은 30000, 최댓값은 120000입니다. 이벤트가 오면 `structuredContent.event`로 반환하고, 시간 안에 오지 않으면 `{ timedOut: true }`를 반환합니다. 모든 전송 방식에서 작동합니다. `resources/subscribe`가 알림을 푸시할 수 없는 상태 비저장 HTTP 전송도 포함합니다(아래 리소스 절 참조). 푸시 알림을 받을 수 없는 클라이언트가 사용할 수 있는 롱 폴링 기능입니다.
 
 ### 팀 자동 공유와 확인

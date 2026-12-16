@@ -1,7 +1,7 @@
 [English](../release-checklist.md) | 한국어
 
 <!-- 번역 기준: 9e73a9f -->
-<!-- 문장·의미 대조: 2026-10-20, 영문 동시 개정본 기준 -->
+<!-- 문장·의미 대조: 2026-12-16, 영문 동시 개정본 기준 -->
 
 # 릴리스 체크리스트
 
@@ -71,8 +71,9 @@ artifacty doctor
 - 아티팩트 HTML과 가져온 에이전트 페이로드를 신뢰할 수 없는 콘텐츠로 취급하세요.
 - 스크립트를 실행하는 아티팩트 iframe에 `allow-same-origin`이 포함되지 않는지 확인하세요.
 - `/assets/*`와 `/vendor/npm/*`의 JavaScript 응답이 `Origin: null` 요청에만 `Access-Control-Allow-Origin: null`을 반환하는지 확인하세요. 출처가 불투명한 샌드박스 iframe이 로컬 ESM을 가져올 수 있어야 합니다. 샌드박스 플래그를 완화하거나 와일드카드 CORS 정책을 사용해서는 안 됩니다.
-- SVG 뷰어 출력에서 `<script>`, `on*` 속성, `javascript:` 링크를 제거하는지 확인하세요.
-- `/raw`가 원본 소스를 유지하는지 확인하세요.
+- SVG 뷰어 프레임에 `script-src 'none'`이 적용되고, 출력에서 `<script>` 요소, `on*` 속성, `javascript:` 링크가 동작하지 않게 바뀌는지 확인하세요.
+- `/raw`가 원본 소스를 유지하고 `sandbox` 콘텐츠 보안 정책을 붙이며, HTML을 `text/plain`으로 반환하는지 확인하세요.
+- 예상하지 못한 `Host` 헤더를 보낸 요청이 `HOST_NOT_ALLOWED`로 실패하고, 다른 로컬 포트에서 보낸 브라우저 쓰기 요청이 `NON_LOCAL_ORIGIN`으로 실패하는지 확인하세요.
 - 클라이언트 코드를 실행하는 각 렌더러를 브라우저에서 테스트하세요. 렌더링된 결과를 확인하세요. HTTP 응답이 성공했다고 해서 iframe 안에서 Mermaid나 React가 렌더링되었다고 볼 수는 없습니다.
 - `ARTIFACTY_ENABLE_REACT_RENDERER`는 기본적으로 비활성화하세요. 운영자가 임의의 컴포넌트 실행 위험을 수용하는 경우에만 활성화하세요.
 - 상위 애플리케이션의 CSP가 `unsafe-eval`을 허용하지 않는지 확인하세요.

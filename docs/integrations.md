@@ -142,7 +142,8 @@ Users whose reset is required must change their password before opening
 - Cursor: writes project `.cursor/mcp.json` using the Cursor `mcpServers` shape. Pass `--config ~/.cursor/mcp.json` for global Cursor setup.
 - `--dry-run` returns the generated config without writing it.
 - `--mcp-url <url>` installs stdio bridge mode for central Artifacty. If the URL has no path, `/mcp` is appended.
-- `--api-token <token>` is written into the generated MCP environment for bridge mode. For central servers, prefer a personal token issued from `/account`.
+- `--api-token <token>` is written into the generated MCP environment for bridge mode. For central servers, prefer a personal token issued from `/account`. A configuration file that contains `ARTIFACTY_API_TOKEN` is written with mode `0600`, so only your account can read it. If the file already has the same content, reinstalling removes group and other permissions from it.
+- The installer replaces a configuration file atomically. If the path is a symbolic link, it writes the target only when the target is a regular file that you own, and keeps the link. It refuses a dangling link, a directory, or another user's file with `UNSAFE_CONFIG_PATH`.
 - With `--mcp-url` and no `--api-token`, the installer does not copy `ARTIFACTY_API_TOKEN` from your shell into the config, because that token usually belongs to a different server. The result includes a warning. Pass `--api-token` with a token that the central server issued.
 - `--url <url>` remains a browser-link override and does not enable central MCP by itself.
 - `--timeout <ms>` adjusts Codex `startup_timeout_sec` and Gemini `timeout`. It does not change the Claude Code startup timeout. To increase that timeout, set `MCP_TIMEOUT` before launching Claude Code.
@@ -289,7 +290,7 @@ Then run `/mcp` inside Gemini CLI to confirm that the Artifacty tools are connec
 - Organize and explain: `artifacty_collection_create`, `artifacty_collection_update`, and `artifacty_explain`.
 - Categories: `artifacty_category_list` and `artifacty_category_suggest` (read-only), and `artifacty_category_create`, `artifacty_category_set_membership`, and `artifacty_category_apply`. These tools require a signed-in personal user. An agent shows category suggestions to you and changes categories only after you approve a dry-run plan; see [Let an agent organize categories](organizing-artifacts.md#let-an-agent-organize-categories).
 
-Mutating MCP tools scan content for common API keys and private keys before storage. Pass `allowSecrets: true` only for intentional exceptions.
+Mutating MCP tools scan content for common API keys and private keys before storage. Pass `allowSecrets: true` only for intentional exceptions. For bundle artifacts, the scan covers the complete bundle JSON and the decoded text of base64 file and asset payloads. A `metadata.secretScan.allowSecrets` value in the input does not allow secrets; Artifacty ignores it.
 
 ### Ask before creating an artifact
 
@@ -424,13 +425,13 @@ node src/cli.js service uninstall --dry-run
 
 Use `--platform macos|linux|windows` when preparing a definition for another host. Use `--path` to choose the output path, or the platform-specific aliases `--plist`, `--unit`, and `--script`.
 
-The generated service runs `src/server.js` with explicit `--host` and `--home` arguments. If you configure a port, it also includes `--port`. Otherwise, the default port fallback remains available. If you provide `--api-token`, `--share-mode`, or `--allow-secrets`, the generated definition preserves those values.
+The generated service runs `src/server.js` with explicit `--host` and `--home` arguments. If you configure a port, it also includes `--port`. Otherwise, the default port fallback remains available. If you provide `--api-token`, `--share-mode`, or `--allow-secrets`, the generated definition preserves those values. Because the definition can contain the API token, `service install` writes it with mode `0600` (owner read and write only).
 
 Use the OS service manager to activate the service:
 
 - macOS: `launchctl load ~/Library/LaunchAgents/com.artifacty.server.plist`
 - Linux: `sudo loginctl enable-linger $USER`, then `systemctl --user enable --now com.artifacty.server.service`
-- Windows: run the generated PowerShell script, which registers and starts the `ArtifactyServer` scheduled task.
+- Windows: run the generated PowerShell script, which registers and starts the `ArtifactyServer` scheduled task. The task does not receive the API token as a command-line argument, because other local users can read process arguments. If a token is configured, the script writes it to `artifacty-server.env` next to the script, grants access only to the current user, and starts Node with `--env-file`. The token must be printable ASCII without quotes, `#`, or backslashes. `service uninstall` also removes this file.
 
 On Linux central servers, user services stop when the user's systemd manager exits unless lingering is enabled. Run `loginctl show-user $USER -p Linger` to check this setting. The result should be `Linger=yes`. Without lingering, Artifacty may stop after logout and become available only after the user signs in again.
 

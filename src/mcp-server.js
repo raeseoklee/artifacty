@@ -917,7 +917,7 @@ const tools = [
       type: "object",
       properties: {
         name: { type: "string" },
-        store: { type: "string" },
+        store: { type: "string", description: "Absolute store directory. Returned only over the local stdio transport." },
         url: { type: "string", format: "uri" },
         transport: { type: "string" },
         mcpProtocolVersion: { type: "string" },
@@ -936,7 +936,7 @@ const tools = [
           }
         }
       },
-      required: ["name", "store", "url", "transport", "mcpProtocolVersion"]
+      required: ["name", "url", "transport", "mcpProtocolVersion"]
     },
     annotations: {
       readOnlyHint: true,
@@ -1677,11 +1677,13 @@ async function callTool(context, name, args) {
   }
 
   if (name === "artifacty_audit") {
+    const auditAccess = await mcpAuditAccess(context);
     return toolResult({
       events: await listAuditEvents(context.store, {
         artifactId: args.artifactId,
         limit: args.limit,
-        access: await mcpAccessContext(context)
+        access: auditAccess.access,
+        includeStoreEvents: auditAccess.includeStoreEvents
       })
     });
   }
@@ -1725,7 +1727,9 @@ async function callTool(context, name, args) {
     const embeddingProvider = createEmbeddingProvider(process.env);
     return toolResult({
       name: "artifacty",
-      store: context.store.home,
+      // The absolute store path reveals the server's file system layout
+      // (including the account name), so only a local stdio client gets it.
+      ...(context.transport === "stdio" ? { store: context.store.home } : {}),
       url: publicBaseUrl,
       transport: context.transport,
       mcpProtocolVersion: PROTOCOL_VERSION,
@@ -2237,6 +2241,29 @@ async function mcpAccessContext(context) {
     }
   }
   return { userId: null, role: null, anonymous: true };
+}
+
+// Decides what artifacty_audit may return, using the same rule as
+// GET /api/audit: store-wide rows (sign-ins, users, tokens, webhooks,
+// settings) only for an administrator whose credential has the admin scope.
+// Everyone else gets the history of artifacts they can read. A stdio
+// connection without a personal API token is the local operator, who can
+// already read the whole store, so it keeps the full log (like
+// `artifacty audit` on the CLI).
+async function mcpAuditAccess(context) {
+  const access = await mcpAccessContext(context);
+  if (context.auth) {
+    const auth = context.auth;
+    const isAdmin = (auth.role === "admin" || auth.user?.role === "admin") && effectiveScopes(auth).includes("admin");
+    return { access: isAdmin && !access.userId ? { ...access, role: "admin" } : access, includeStoreEvents: isAdmin };
+  }
+  const token = process.env.ARTIFACTY_API_TOKEN;
+  const tokenAuth = token ? await authenticateApiToken(context.store, token) : null;
+  if (tokenAuth?.user) {
+    const isAdmin = tokenAuth.user.role === "admin" && effectiveScopes(tokenAuth).includes("admin");
+    return { access, includeStoreEvents: isAdmin };
+  }
+  return { access: undefined, includeStoreEvents: true };
 }
 
 // Expands artifacty_list's `view` argument into the saved view's filters,

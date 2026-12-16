@@ -43,6 +43,14 @@ Controls:
 - Non-loopback binding requires `ARTIFACTY_SHARE_MODE=lan|team`.
 - Non-loopback binding also requires `ARTIFACTY_API_TOKEN`.
 - Startup logs warn when the server binds outside loopback.
+- If `ARTIFACTY_API_TOKEN` is set and no user account exists, creating the
+  first administrator at `/login` requires the token. Until that account
+  exists, browser pages, raw content, and renderer frames also require the
+  token. A valid `?token=` sets a read-only `artifacty_read` cookie that is
+  derived from the token and grants no API, MCP, or write access. A person
+  who can only reach the server cannot claim the
+  administrator account or browse artifacts. Without an API token, the
+  default loopback setup is unchanged.
 
 Guidance: prefer a specific private interface IP over `0.0.0.0`. Do not expose
 Artifacty directly to the public internet.
@@ -59,6 +67,21 @@ Controls:
 - Token comparisons use timing-safe digest comparison.
 - Personal API tokens are stored only as hashes.
 - Browser sessions use `HttpOnly` and `SameSite=Lax` cookies.
+- Changing a password at `/account/password` revokes the user's other
+  browser sessions and keeps the session that made the change. Personal API
+  tokens are separate credentials and stay valid until the user revokes them.
+- MCP client configuration files that contain `ARTIFACTY_API_TOKEN` and
+  generated service definitions are written with mode `0600`. The Windows
+  scheduled task does not receive the token as a command-line argument: the
+  generated script writes it to `artifacty-server.env` next to the script,
+  with access for the current user only, and starts Node with `--env-file`.
+- Audit records keep only the scheme, host, and port of webhook URLs, because
+  receivers often put a credential in the path or query. Older audit rows are
+  redacted the same way when they are read.
+- A blank SMTP password keeps the saved password only while the host, port,
+  TLS mode, and username stay the same. If any of them changes, the
+  administrator must enter the password again (`SMTP_PASSWORD_REQUIRED`).
+  The saved password therefore cannot be sent to a different server.
 
 Guidance:
 
@@ -73,10 +96,37 @@ reachable from the user's browser.
 
 Controls:
 
-- Mutating browser routes allow loopback or same-origin requests and reject
-  cross-origin writes.
+- Mutating browser routes accept only this server's exact origin: the
+  request's scheme and `Host`, the origin of `ARTIFACTY_URL`, or, for a peer
+  in `ARTIFACTY_TRUSTED_PROXIES`, the origin from `X-Forwarded-Proto` and
+  `X-Forwarded-Host`. A page on another port of the same computer is a
+  different origin and is rejected with `NON_LOCAL_ORIGIN`.
+- A request without an `Origin` header is accepted for agents and scripts,
+  unless the browser reports a cross-site or same-site request with
+  `Sec-Fetch-Site`.
 - When a server-wide API token is configured or user accounts exist, API routes require a valid server-wide or personal API token. Authentication does not bypass the route’s scope and artifact-access checks.
 - LAN/team mode does not allow arbitrary browser origins.
+
+### DNS Rebinding
+
+Risk: a web page can make its own domain name resolve to `127.0.0.1` or a LAN
+address. The browser then sends requests to Artifacty with that domain name in
+the `Host` header and treats the responses as same-origin for that page.
+
+Controls:
+
+- Artifacty checks the `Host` header of every request before it handles the
+  request. It accepts IP addresses, `localhost` and `*.localhost`, the bind
+  host, the host of `ARTIFACTY_URL`, and, on a non-loopback bind, the
+  computer's host name and `<name>.local`. Other names receive `403` with
+  `HOST_NOT_ALLOWED`.
+- `ARTIFACTY_ALLOWED_HOSTS` adds names. An entry that starts with a dot also
+  accepts subdomains. `*` turns off the check.
+- For a peer in `ARTIFACTY_TRUSTED_PROXIES`, every name in
+  `X-Forwarded-Host` must also be allowed.
+
+Guidance: add only names that you control. Use `*` only if a reverse proxy
+already rejects unexpected host names.
 
 ### Untrusted Artifact Rendering
 
@@ -86,12 +136,30 @@ browser.
 Controls:
 
 - HTML artifacts render in sandboxed iframes.
-- SVG artifacts render in scriptless sandboxed iframes after viewer-side
-  sanitization.
+- SVG artifacts render in sandboxed iframes with a `script-src 'none'` policy.
+  The viewer also renames script elements and event-handler attributes and
+  replaces `javascript:` link targets as defense in depth.
+- Raw content (`/artifacts/:id/raw` and shared raw content) carries a
+  `sandbox` Content Security Policy that blocks scripts. HTML is returned as
+  `text/plain` source, because a sandbox policy does not stop every
+  navigation that an HTML page can start. A stored content type
+  cannot declare an active type, such as HTML, SVG, XML, or JavaScript, that
+  does not belong to the version's format; Artifacty uses the format's own
+  type instead.
+- Markdown links follow only `http`, `https`, `mailto`, and relative URLs.
+  Markdown images use only `http`, `https`, and relative URLs. Other schemes
+  render as text.
+- CSV exports prefix cells that start with `=`, `+`, `-`, `@`, a tab, or a
+  carriage return with `'`, so spreadsheet applications do not evaluate them
+  as formulas. Plain numbers keep their form. Values such as `+82-10-1234`
+  or `@alice` also receive the prefix, so an exported CSV can differ from the
+  stored original.
 - Mermaid renders in a sandboxed iframe without `allow-same-origin`.
 - React is source-only unless `ARTIFACTY_ENABLE_REACT_RENDERER=true`.
 - React rendering, when enabled, runs in a separate sandboxed frame with
-  frame-scoped CSP.
+  frame-scoped CSP. The frame response itself carries `sandbox allow-scripts`,
+  so opening the frame URL directly does not give the code the dashboard's
+  origin.
 
 Guidance: keep React rendering disabled for shared sessions unless all viewers
 trust the source.
@@ -103,7 +171,11 @@ Risk: agents may accidentally publish API keys or private keys into artifacts.
 Controls:
 
 - Artifacty scans common API key and private key patterns before storage.
-- Writes fail unless `allowSecrets` or `ARTIFACTY_ALLOW_SECRETS=true` is set.
+  For bundle artifacts, it scans the complete bundle JSON and the decoded text
+  of base64 `files[].content` and `assets[].data` payloads.
+- Writes fail unless `allowSecrets` (`--allow-secrets` on the CLI) or
+  `ARTIFACTY_ALLOW_SECRETS=true` is set. A caller-supplied
+  `metadata.secretScan.allowSecrets` is ignored.
 - Artifacty records the scan status in version metadata.
 
 Limitation: pattern scanning can miss sensitive data. A successful scan does
@@ -124,6 +196,12 @@ Controls:
   `publisherId` and audit `actor` attribution.
 - MCP writes go through the same secret scan and audit paths as CLI/HTTP writes.
 - MCP resources are read-only.
+- `artifacty_audit` returns store-wide rows (sign-ins, users, tokens,
+  webhooks, and settings) only to an administrator whose credential has the
+  `admin` scope, as `GET /api/audit` does. Other callers receive the history
+  of artifacts that they can read. A local stdio connection without a
+  personal API token is the local operator and receives the full log.
+- `artifacty_info` returns the absolute `store` path only over local stdio.
 
 Guidance:
 
@@ -206,6 +284,8 @@ limits are independent of reverse proxy limits:
 | Backup import body | see `src/lib/backup.js` | `MAX_BACKUP_BYTES` |
 | Comment body | 16 KiB | `MAX_COMMENT_BYTES` (`src/lib/storage.js`) |
 | Generic JSON/form request body | `MAX_ARTIFACT_BYTES + 1024` | default `limitBytes` in `readJsonBody`/`readFormBody` (`src/server.js`) |
+| `POST /login` form body | 16 KiB | `LOGIN_BODY_LIMIT_BYTES` (`src/server.js`) |
+| Small browser form bodies (password, token, preference, comment, saved view, archive, visibility, review-status, and inbox forms) | 64 KiB | `SMALL_FORM_BODY_LIMIT_BYTES` (`src/server.js`) |
 
 Artifacty rejects a request body over its limit with `413` before parsing it.
 
@@ -222,8 +302,12 @@ Controls:
   private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
   `fc00::/7`), CGNAT (`100.64.0.0/10`), IETF protocol assignments
   (`192.0.0.0/24`), benchmarking (`198.18.0.0/15`), multicast
-  (`224.0.0.0/4`), `0.0.0.0/8`, and IPv4-mapped IPv6 equivalents of all of
-  the above (`::ffff:0:0/96`) are rejected as webhook target hosts unless
+  (`224.0.0.0/4`), `0.0.0.0/8`, IPv6 site-local (`fec0::/10`) and multicast
+  (`ff00::/8`), deprecated IPv4-compatible IPv6 (`::/96`), and IPv6 forms that
+  embed one of the blocked IPv4 ranges (IPv4-mapped `::ffff:0:0/96`,
+  IPv4-translated `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`, 6to4
+  `2002::/16`, and Teredo `2001::/32`), plus local-use NAT64
+  (`64:ff9b:1::/48`), are rejected as webhook target hosts unless
   `ARTIFACTY_WEBHOOK_ALLOW_PRIVATE=true` (intended for local development and
   tests only; never set it on a shared or internet-reachable server). The
   IPv4 check parses every legacy `inet_aton` literal form (decimal, octal,
@@ -328,7 +412,9 @@ Controls:
   Expired or revoked links do not grant access. In private mode, the separate
   setting that permits shared links must also be enabled. Changes to this
   exception use the same confirmation and rollback process as IP ranges.
-  The server checks the TCP peer address and ignores forwarding headers.
+  The server checks the TCP peer address. Only when the peer is listed in
+  `ARTIFACTY_TRUSTED_PROXIES` does it use the client address from
+  `X-Forwarded-For`.
 - A network change must include the administrator's current address. It remains
   pending until confirmed. If it expires without confirmation, Artifacty restores
   the previous policy. Administrators can also roll back a pending change.
@@ -378,6 +464,27 @@ Controls:
   those are cleared explicitly rather than relying on `ON DELETE CASCADE`).
   Its audit log rows deliberately survive a purge. They record that the purge
   happened.
+
+### Backup Restore Paths
+
+Risk: a modified backup bundle could name files outside the artifact
+directory or invalid artifact IDs.
+
+Controls:
+
+- Restore validates every artifact entry before it changes the store. An
+  invalid artifact ID fails with `INVALID_BACKUP_ARTIFACT_ID`. A recorded
+  version path other than `artifacts/<id>/v<n>.<ext>` for the same artifact
+  and version fails with `INVALID_BACKUP_PATH`. Duplicate IDs, invalid
+  version numbers, and unsupported formats fail with `INVALID_BACKUP`.
+- Restore never writes to a recorded path. It derives each version file path
+  from the artifact ID, version number, and format.
+- Every read, write, and delete of a version file must stay inside
+  `artifacts/<id>/`. `artifacty integrity` reports a stored path outside that
+  directory as an inconsistency.
+
+Guidance: restore only bundles from trusted sources, and keep full backups
+private.
 
 ## Out of Scope
 

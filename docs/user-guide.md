@@ -280,7 +280,7 @@ Open **Languages**, select enabled languages and the default, then select **Save
 
 ![Password reset email — English UI](assets/screenshots/email.png)
 
-Open **Email / SMTP**, select **Enable password reset emails**, enter the host, port, TLS mode, and sender, then select **Save email settings**. Saving does not send email. The SMTP password is encrypted at rest, and the connection requires TLS with certificate verification. Verify actual reset email delivery separately: SMTP acceptance does not prove inbox delivery. See [SMTP guidance](smtp.md).
+Open **Email / SMTP**, select **Enable password reset emails**, enter the host, port, TLS mode, and sender, then select **Save email settings**. Saving does not send email. If you change the host, port, TLS mode, or username, enter the SMTP password again; a blank password keeps the saved one only when these settings do not change. The SMTP password is encrypted at rest, and the connection requires TLS with certificate verification. Verify actual reset email delivery separately: SMTP acceptance does not prove inbox delivery. See [SMTP guidance](smtp.md).
 
 ### Account and API tokens
 
@@ -291,6 +291,8 @@ Open **Account & API tokens**, enter a token name, and select the required scope
 ![API tokens list with a revoked token — English UI](assets/screenshots/account-token-revoked.png)
 
 The same page has a **Preferences** section. It sets whether dragging artifacts from one category to another moves or copies them. See [Choose the drag default](organizing-artifacts.md#choose-the-drag-default).
+
+To change your own password, open **Password** (`/account/password`), enter the current and new passwords, and select **Change password**. The change signs out your other browser sessions; the browser you used stays signed in. Your personal API tokens remain valid. If you suspect that a token was exposed, revoke it on this page as well.
 
 ### Notifications
 

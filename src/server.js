@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHmac } from "node:crypto";
 import { createCategory, updateCategory, deleteCategory, listArtifactCategoryIds, listCategories, listCategoryTeams, setCategoryArtifact, setCategoryMemberships } from "./lib/categories.js";
 import { isMainModule } from "./lib/entrypoint.js";
 import { getUserPreferences, setUserPreferences } from "./lib/user-preferences.js";
@@ -22,7 +23,9 @@ import {
   authenticateApiToken,
   changeUserPassword,
   checkStoreIntegrity,
+  contentTypeForFormat,
   countUsers,
+  createFirstAdminUser,
   createApiToken,
   createArtifact,
   createSavedView,
@@ -90,7 +93,7 @@ import {
   VersionConflictError,
   verifyUserPassword
 } from "./lib/storage.js";
-import { assertNetworkAccess, getNetworkPolicy, stageNetworkPolicy, getPendingNetworkPolicy, confirmNetworkPolicy, rollbackNetworkPolicy } from "./lib/network-policy.js";
+import { assertNetworkAccess, isAddressAllowed, getNetworkPolicy, stageNetworkPolicy, getPendingNetworkPolicy, confirmNetworkPolicy, rollbackNetworkPolicy } from "./lib/network-policy.js";
 import { getShareLinkPolicy, setShareLinkPolicy, createShareLink, listShareLinks, revokeShareLink, resolveShareLink } from "./lib/share-links.js";
 import { installSamples, removeSamples } from "./lib/samples.js";
 import { createWebUpdater } from "./lib/web-update.js";
@@ -122,7 +125,7 @@ import {
   validateServerExposure,
   createRateLimiter
 } from "./lib/security.js";
-import { isSameHostRequest, normalizePublicBaseUrl, storeIdentity, writeServerState } from "./lib/server-state.js";
+import { allowedHostPolicy, isAllowedHostHeader, isSameHostRequest, normalizePublicBaseUrl, parseHostHeader, storeIdentity, writeServerState } from "./lib/server-state.js";
 import { generateToken } from "./lib/token.js";
 import { deliverWebhook, registerWebhookDispatcher } from "./lib/webhooks.js";
 import { createMcpJsonRpcHandler } from "./mcp-server.js";
@@ -362,13 +365,60 @@ export async function handleRequest(args) {
   const address = clientAddress(args.request, trustedProxies);
   args.request.artifactyClientAddress = address;
   args.request.artifactyBehindTrustedProxy = trustedProxies.length > 0;
+  args.request.artifactyFromTrustedProxy = trustedProxies.length > 0 && isAddressAllowed(args.request.socket?.remoteAddress, trustedProxies);
   args.request.artifactyPublicOrigin = configuredPublicOrigin(args.publicBaseUrl || process.env.ARTIFACTY_URL);
+  // Reject unexpected Host names before any other work (DNS rebinding).
+  if (!hostHeadersAllowed(args.request, args)) {
+    sendJson(args.response, {
+      error: "This host name is not allowed. Set ARTIFACTY_URL or add the name to ARTIFACTY_ALLOWED_HOSTS.",
+      code: "HOST_NOT_ALLOWED"
+    }, 403, args.request.method === "HEAD");
+    return;
+  }
   try {
     return await runWithRequestContext({ clientAddress: address }, () => handleRequestWithContext(args));
   } catch (error) {
     if (await sendUnavailableArtifactPage(args, error)) return;
     throw error;
   }
+}
+
+const LOGIN_BODY_LIMIT_BYTES = 16 * 1024;
+const SMALL_FORM_BODY_LIMIT_BYTES = 64 * 1024;
+
+function escapeHtmlAttribute(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char]);
+}
+
+// Adds the API token field to the first-admin setup form.
+function withSetupTokenField(html, locale, token = "") {
+  const messages = createI18n(locale);
+  const marker = '<section class="editor-fields">';
+  const index = html.indexOf(marker);
+  if (index < 0) return html;
+  const field = `
+            <label class="field">
+              <span>${escapeHtmlAttribute(messages.t("login.setupToken"))}</span>
+              <input type="password" name="_token" autocomplete="off" required class="form-control" value="${escapeHtmlAttribute(token)}">
+              <small class="muted">${escapeHtmlAttribute(messages.t("login.setupTokenHelp"))}</small>
+            </label>`;
+  return html.slice(0, index + marker.length) + field + html.slice(index + marker.length);
+}
+
+function currentPathWithoutToken(url) {
+  const copy = new URL(url.href);
+  copy.searchParams.delete("token");
+  return `${copy.pathname}${copy.search}`;
+}
+
+// Routes that need no credential even when the API token protects a store
+// without accounts. API, MCP and export routes check credentials themselves.
+const READ_COOKIE = "artifacty_read";
+
+function needsBrowserReadToken(pathname) {
+  if (["/login", "/logout", "/health", "/openapi.json", "/docs/api", "/mcp"].includes(pathname)) return false;
+  if (pathname.startsWith("/api/") || /^\/artifacts\/[^/]+\/export$/.test(pathname)) return false;
+  return true;
 }
 
 // Artifact pages return 404 for both missing and unreadable artifacts, so a
@@ -432,7 +482,7 @@ async function handleRequestWithContext(args) {
     if (match) networkSharedArtifact = await resolveShareLink(store, match[1]);
   }
   args = { ...args, networkSharedArtifact };
-  const pathname = decodeURIComponent(new URL(request.url, "http://artifacty.local").pathname);
+  const pathname = decodePathname(new URL(request.url, "http://artifacty.local").pathname);
   if (!isBrowserPath(pathname)) return handleScopedRequest(args);
   const [settings, display] = await Promise.all([getLanguageSettings(store), getDisplaySettings(store)]);
   return runWithDisplaySettings(display, () => runWithLanguageSettings(settings, () => handleScopedRequest(args)));
@@ -440,7 +490,7 @@ async function handleRequestWithContext(args) {
 
 async function handleScopedRequest({ request, response, store, host, port, security = securityConfig(), mcpHttp = false, webUpdater, smtpSender = sendSmtpMail, networkSharedArtifact, publicBaseUrl }) {
   const url = new URL(request.url, `http://${request.headers.host || `${host}:${port}`}`);
-  const pathname = decodeURIComponent(url.pathname);
+  const pathname = decodePathname(url.pathname);
   const baseUrl = publicBaseUrl || (process.env.ARTIFACTY_URL ? normalizePublicBaseUrl(process.env.ARTIFACTY_URL) : `http://${host}:${port}`);
   const authToken = url.searchParams.get("token") || "";
   const currentPath = `${url.pathname}${url.search}`;
@@ -545,7 +595,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       response.writeHead(200, {
         "content-type": raw.contentType,
         "cache-control": "no-store",
-        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'",
+        "content-security-policy": RAW_CONTENT_SECURITY_POLICY,
         "x-content-type-options": "nosniff",
         ...(bundleFile ? { "content-disposition": buildContentDisposition(bundleFile.contentType === "application/pdf" ? "inline" : "attachment", bundleFile.fileName) } : {})
       });
@@ -604,32 +654,51 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     return sendRedirect(response, "/account/password?required=1");
   }
 
+  // First-admin setup is the way into a store that has no accounts. When an
+  // API token is configured, setup needs that token too, so nobody who can
+  // merely reach the server can claim the administrator account.
+  const setupTokenRequired = userCount === 0 && Boolean(security.apiToken);
+  const loginPage = (options) => {
+    const html = renderLoginPage(options);
+    return options.setup && setupTokenRequired ? withSetupTokenField(html, options.locale, options.setupToken) : html;
+  };
+
   if (method === "GET" && pathname === "/login") {
-    return sendHtml(response, renderLoginPage({
+    const queryToken = url.searchParams.get("token") || "";
+    return sendHtml(response, loginPage({
       baseUrl,
       setup: userCount === 0,
       next: safeNextPath(url.searchParams.get("next")) || "",
       locale,
-      currentPath
+      currentPath: currentPathWithoutToken(url),
+      setupToken: setupTokenRequired && tokensEqual(queryToken, security.apiToken) ? queryToken : ""
     }), 200, headOnly);
   }
 
   if (method === "POST" && pathname === "/login") {
     assertBrowserFormOrigin(request);
     await enforceRateLimit({ store, host, request, bucket: "auth" });
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, LOGIN_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     const email = body.email;
     const password = body.password;
-    const user = userCount === 0
-      ? await createUser(store, {
-        email,
-        name: body.name || email,
-        role: "admin",
-        password
-      })
-      : await verifyUserPassword(store, email, password);
     const next = safeNextPath(body.next);
+    let user;
+    if (userCount === 0) {
+      if (setupTokenRequired && !tokensEqual(requestToken({ request, url, body }), security.apiToken)) {
+        return sendHtml(response, loginPage({
+          baseUrl,
+          setup: true,
+          error: createI18n(bodyLocale).t("login.setupTokenInvalid"),
+          next: next || "",
+          locale: bodyLocale,
+          currentPath: "/login"
+        }), 401);
+      }
+      user = await createFirstAdminUser(store, { email, name: body.name || email, password });
+    } else {
+      user = await verifyUserPassword(store, email, password);
+    }
     if (!user) {
       return sendHtml(response, renderLoginPage({
         baseUrl,
@@ -654,6 +723,27 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     });
   }
 
+  // With an API token configured and no accounts yet, the token is the only
+  // credential. Browser pages, raw bytes and frames then need it too, or a
+  // reader on the network could browse every artifact without it. Signed-in
+  // sessions and the default loopback setup without a token are unaffected.
+  if (setupTokenRequired && method === "GET" && needsBrowserReadToken(pathname)) {
+    const token = requestToken({ request, url, body: {} });
+    const sharedToken = tokensEqual(token, security.apiToken);
+    // Page links do not carry ?token=, so a browser that opened one page with
+    // the shared token keeps a derived, read-only cookie for the next ones.
+    const readCookie = createHmac("sha256", security.apiToken).update("artifacty-browser-read").digest("hex");
+    if (sharedToken && url.searchParams.has("token")) {
+      response.setHeader("set-cookie", `${READ_COOKIE}=${readCookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${usesSecureCookies(request) ? "; Secure" : ""}`);
+    }
+    if (!sharedToken && !tokensEqual(parseCookies(request.headers.cookie || "")[READ_COOKIE] || "", readCookie) && !await authenticateApiToken(store, token)) {
+      if (isBrowserPath(pathname) && !pathname.endsWith("/raw")) {
+        return sendRedirect(response, loginHref(currentPathWithoutToken(url), locale));
+      }
+      throw Object.assign(new Error("Artifacty authentication required"), { code: "AUTH_REQUIRED", statusCode: 401 });
+    }
+  }
+
   if (method === "GET" && pathname === "/account/password") {
     if (!currentUser) {
       return sendRedirect(response, "/login");
@@ -672,7 +762,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     if (!currentUser) {
       return sendRedirect(response, "/login");
     }
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     if (body.newPassword !== body.confirmPassword) {
       return sendHtml(response, renderPasswordPage({
@@ -690,7 +780,9 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       }
       const updatedUser = await changeUserPassword(store, currentUser.id, {
         currentPassword: body.currentPassword,
-        newPassword: body.newPassword
+        newPassword: body.newPassword,
+        // Other sessions of this user end; the one that changed the password stays.
+        keepSessionId: currentUser.sessionId
       });
       return sendHtml(response, renderPasswordPage({
         baseUrl,
@@ -743,7 +835,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       return sendRedirect(response, "/login");
     }
     await enforceRateLimit({ store, host, request, bucket: "write" });
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const requestedScopes = [];
     if (body.scopeRead !== undefined) {
       requestedScopes.push("read");
@@ -775,7 +867,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       return sendRedirect(response, "/login");
     }
     await enforceRateLimit({ store, host, request, bucket: "write" });
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await setUserPreferences(store, currentUser.id, { categoryDragDefault: body.categoryDragDefault }, { audit: auditContext(request, "web") });
     return sendRedirect(response, localizedHref("/account", localeFromBodyOrUrl(body, url)));
@@ -811,7 +903,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
         return sendRedirect(response, localizedHref("/admin/email", localeFromBodyOrUrl(body, url)));
       } catch (error) {
         if (error.statusCode !== 400) throw error;
-        return sendHtml(response, await emailPage({ error: createI18n(locale).t("smtp.invalidSettings") }), 400);
+        return sendHtml(response, await emailPage({ error: createI18n(locale).t(error.code === "SMTP_PASSWORD_REQUIRED" ? "smtp.passwordRequired" : "smtp.invalidSettings") }), 400);
       }
     }
     return sendJson(response, { error: "Method not allowed" }, 405, headOnly);
@@ -995,7 +1087,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       assertLocalOrigin(request);
       request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, config: security, currentUser });
       await enforceRateLimit({ store, host, request, bucket: "write" });
-      const body = await readFormBody(request);
+      const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
       if (inboxReadMatch) await markNotificationRead(store, inboxReadMatch[1], { access: browserAccess });
       else await markAllNotificationsRead(store, { access: browserAccess });
       return sendRedirect(response, localizedHref("/inbox", localeFromBodyOrUrl(body, url)));
@@ -1625,7 +1717,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
 
   if (method === "POST" && pathname === "/views") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -1642,7 +1734,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const viewDeleteFormMatch = /^\/views\/([^/]+)\/delete$/.exec(pathname);
   if (viewDeleteFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2148,7 +2240,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const archiveMatch = /^\/artifacts\/([^/]+)\/(archive|restore)$/.exec(pathname);
   if (archiveMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2161,7 +2253,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const visibilityFormMatch = /^\/artifacts\/([^/]+)\/visibility$/.exec(pathname);
   if (visibilityFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2393,7 +2485,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const commentResolveFormMatch = /^\/artifacts\/([^/]+)\/comments\/([^/]+)\/resolve$/.exec(pathname);
   if (commentResolveFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2407,7 +2499,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const commentDeleteFormMatch = /^\/artifacts\/([^/]+)\/comments\/([^/]+)\/delete$/.exec(pathname);
   if (commentDeleteFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2421,7 +2513,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const commentFormMatch = /^\/artifacts\/([^/]+)\/comments$/.exec(pathname);
   if (commentFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2440,7 +2532,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
   const reviewStatusFormMatch = /^\/artifacts\/([^/]+)\/review-status$/.exec(pathname);
   if (reviewStatusFormMatch && method === "POST") {
     assertLocalOrigin(request);
-    const body = await readFormBody(request);
+    const body = await readFormBody(request, SMALL_FORM_BODY_LIMIT_BYTES);
     const bodyLocale = localeFromBodyOrUrl(body, url);
     request.artifactyAuth = await requireBrowserWriteAuth({ store, request, url, body, config: security, currentUser });
     await enforceRateLimit({ store, host, request, bucket: "write" });
@@ -2519,6 +2611,10 @@ async function handleScopedRequest({ request, response, store, host, port, secur
       response.writeHead(200, {
         "content-type": raw.contentType,
         "cache-control": "no-store",
+        // Artifact bytes are untrusted and share the dashboard's origin. The
+        // sandbox gives them an opaque origin and blocks scripts, so an HTML
+        // or SVG artifact opened directly cannot act as the signed-in user.
+        "content-security-policy": RAW_CONTENT_SECURITY_POLICY,
         "x-content-type-options": "nosniff"
       });
       response.end(headOnly ? undefined : raw.body);
@@ -2714,6 +2810,7 @@ function embeddingsAvailable() {
 // Non-browser clients may omit Origin; browser forms must match the full origin.
 function assertBrowserFormOrigin(request) {
   if (request.headers.origin !== undefined) assertSameOrigin(request);
+  else assertLocalOrigin(request);
 }
 
 function configuredPublicOrigin(value) {
@@ -2729,16 +2826,62 @@ function mcpAllowedOrigins() {
   return String(process.env.ARTIFACTY_MCP_ALLOWED_ORIGINS || "").split(",").map((value) => value.trim()).filter(Boolean);
 }
 
+// Accepts the Host header (and X-Forwarded-Host from a trusted proxy) only for
+// names the operator expects. See allowedHostPolicy in server-state.js.
+function hostHeadersAllowed(request, { host, publicBaseUrl } = {}) {
+  const policy = allowedHostPolicy({ bindHost: host, publicBaseUrl: publicBaseUrl || process.env.ARTIFACTY_URL });
+  if (!isAllowedHostHeader(request.headers.host, policy)) return false;
+  const forwardedHost = request.headers["x-forwarded-host"];
+  if (request.artifactyFromTrustedProxy && forwardedHost !== undefined) {
+    return String(forwardedHost).split(",").every((value) => isAllowedHostHeader(value.trim(), policy));
+  }
+  return true;
+}
+
+// A malformed percent-encoding is the client's mistake, not a server error.
+function decodePathname(pathname) {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    throw Object.assign(new Error("Invalid URL encoding"), { statusCode: 400, code: "INVALID_URL" });
+  }
+}
+
+function firstHeaderValue(value) {
+  const first = String(value ?? "").split(",")[0].trim();
+  return first || undefined;
+}
+
+// Origins that count as this server: the address the request reached, the
+// operator's ARTIFACTY_URL, and, for a trusted reverse proxy, the address
+// the proxy reports. Request headers from other peers never add an origin.
+function expectedOrigins(request) {
+  const scheme = request.socket.encrypted ? "https" : "http";
+  const origins = [];
+  const hostHeader = parseHostHeader(request.headers.host) ? String(request.headers.host).trim().toLowerCase() : "";
+  if (hostHeader) origins.push(`${scheme}://${hostHeader}`);
+  if (request.artifactyPublicOrigin) origins.push(request.artifactyPublicOrigin.toLowerCase());
+  if (request.artifactyFromTrustedProxy) {
+    const proto = firstHeaderValue(request.headers["x-forwarded-proto"])?.toLowerCase();
+    const forwardedHost = firstHeaderValue(request.headers["x-forwarded-host"])?.toLowerCase() || hostHeader;
+    if ((proto === "http" || proto === "https" || proto === undefined) && forwardedHost && parseHostHeader(forwardedHost)) {
+      origins.push(`${proto || scheme}://${forwardedHost}`);
+    }
+  }
+  return origins;
+}
+
 function isExpectedOrigin(request) {
   const origin = request.headers.origin;
-  return origin === `${request.socket.encrypted ? "https" : "http"}://${request.headers.host}`
-    || (origin !== undefined && origin === request.artifactyPublicOrigin);
+  if (typeof origin !== "string" || !origin) return false;
+  return expectedOrigins(request).includes(origin.toLowerCase());
 }
 
 // Only mark cookies Secure for requests that arrive through the HTTPS address.
 // A browser would discard them on a direct plain-HTTP LAN address.
 function usesSecureCookies(request) {
   if (request.socket.encrypted) return true;
+  if (request.artifactyFromTrustedProxy && firstHeaderValue(request.headers["x-forwarded-proto"])?.toLowerCase() === "https") return true;
   const publicOrigin = request.artifactyPublicOrigin;
   if (!publicOrigin?.startsWith("https://")) return false;
   return request.headers.origin === publicOrigin || request.headers.host === new URL(publicOrigin).host;
@@ -2750,32 +2893,22 @@ function assertSameOrigin(request) {
   }
 }
 
+// CSRF guard for state-changing routes. A browser request must come from this
+// server's exact origin (scheme, host and port): a page on another localhost
+// port is a different origin. Agents and scripts send no Origin header and
+// keep working; a browser that omits Origin but reports a cross-site or
+// same-site (other port) fetch is still rejected.
 export function assertLocalOrigin(request) {
   const origin = request.headers.origin;
-  if (!origin) {
+  if (origin === undefined) {
+    const site = String(request.headers["sec-fetch-site"] || "").toLowerCase();
+    if (site === "cross-site" || site === "same-site") {
+      throw Object.assign(new Error("Rejected cross-origin browser request"), { statusCode: 403, code: "NON_LOCAL_ORIGIN" });
+    }
     return;
   }
-
-  let parsed;
-  try {
-    parsed = new URL(origin);
-  } catch {
-    throw Object.assign(new Error(`Rejected invalid origin: ${origin}`), {
-      statusCode: 403,
-      code: "NON_LOCAL_ORIGIN"
-    });
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-  const host = String(request.headers.host || "").toLowerCase();
-  const allowed =
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "::1" ||
-    (host && parsed.host.toLowerCase() === host && (parsed.protocol === "http:" || parsed.protocol === "https:")) ||
-    origin === request.artifactyPublicOrigin;
-  if (!allowed) {
-    throw Object.assign(new Error(`Rejected untrusted origin: ${origin}`), {
+  if (!isExpectedOrigin(request)) {
+    throw Object.assign(new Error("Rejected untrusted origin"), {
       statusCode: 403,
       code: "NON_LOCAL_ORIGIN"
     });
@@ -2932,6 +3065,30 @@ function encodeRfc5987ValueChars(value) {
   );
 }
 
+const RAW_CONTENT_SECURITY_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; frame-ancestors 'self'";
+
+// Text types a browser renders as inert text. Anything else that a publisher
+// supplied (for example text/html on a Markdown artifact) is replaced with
+// the type that belongs to the artifact's format.
+const ACTIVE_TEXT_TYPES = new Set(["text/html", "text/xml", "text/xsl", "text/javascript", "text/ecmascript", "text/jscript", "text/livescript", "text/vbscript", "text/x-javascript", "text/x-ecmascript"]);
+
+// HTML is returned as source text: a sandbox CSP stops scripts but not a
+// <meta http-equiv="refresh"> redirect away from this origin.
+export function rawContentType(version) {
+  const type = declaredRawContentType(version);
+  return /^(text\/html|application\/xhtml\+xml)\b/i.test(type) ? "text/plain; charset=utf-8" : type;
+}
+
+function declaredRawContentType(version) {
+  const formatType = contentTypeForFormat(version?.format) || "text/plain; charset=utf-8";
+  const stored = String(version?.contentType || "").trim();
+  const base = stored.toLowerCase().split(";")[0].trim();
+  if (!stored || /[\r\n]/.test(stored)) return formatType;
+  if (base === formatType.split(";")[0]) return stored;
+  if (base.startsWith("text/") && !ACTIVE_TEXT_TYPES.has(base)) return stored;
+  return formatType;
+}
+
 function rawArtifactResponse(artifact) {
   if (artifact.version.format === "image" || artifact.version.format === "video") {
     const decoded = decodeMediaContent(artifact.content);
@@ -2944,7 +3101,7 @@ function rawArtifactResponse(artifact) {
   }
   return {
     body: artifact.content,
-    contentType: artifact.version.contentType
+    contentType: rawContentType(artifact.version)
   };
 }
 
@@ -2963,6 +3120,10 @@ function defaultContentSecurityPolicy() {
 
 function reactFrameContentSecurityPolicy() {
   return [
+    // The viewer embeds this page in <iframe sandbox="allow-scripts">. The
+    // same sandbox applies when the frame URL is opened directly, so React
+    // code never runs with the dashboard's origin.
+    "sandbox allow-scripts",
     "default-src 'none'",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
@@ -3011,9 +3172,20 @@ export function sendRedirect(response, location, headers = {}) {
 
 export function sendError(response, error) {
   const statusCode = error.statusCode || 500;
+  // An error without a status code is unexpected (a bug, a database or file
+  // system failure). Its message can name files or SQL, so log it for the
+  // operator and send a generic message.
+  const unexpected = !error.statusCode;
+  if (statusCode >= 500) {
+    process.stderr.write(`Artifacty request error: ${error.stack || error.message}\n`);
+  }
+  if (response.headersSent) {
+    response.destroy?.();
+    return;
+  }
   const body = {
-    error: error.message,
-    code: error.code || "SERVER_ERROR"
+    error: unexpected ? "Internal server error" : error.message,
+    code: unexpected ? "SERVER_ERROR" : error.code || "SERVER_ERROR"
   };
   if (error.findings) {
     body.findings = error.findings;

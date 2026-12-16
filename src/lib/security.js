@@ -83,89 +83,118 @@ export function requestToken({ request, url, body = {} }) {
 }
 
 export function scanForSecrets(content) {
+  return findSecretMatches(content).map(({ type, index, value }) => ({
+    type,
+    index,
+    preview: redactSecret(value)
+  }));
+}
+
+function findSecretMatches(content) {
   const text = String(content ?? "");
-  const findings = [];
+  const matches = [];
   for (const { type, pattern } of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
     let match = pattern.exec(text);
     while (match) {
-      findings.push({
-        type,
-        index: match.index,
-        preview: redactSecret(match[0])
-      });
+      matches.push({ type, index: match.index, value: match[0] });
       match = pattern.exec(text);
     }
   }
-  return findings;
+  return matches;
 }
 
+// Standard base64 (no "-" or "_"), as bundle converters store binary files.
+const STRICT_BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
 // Bundle artifacts (roadmap section 17: Document Assets in Bundles) inline
-// binary file/asset payloads as base64 text. Scanning that base64 blob for
-// secret patterns is both wasteful and prone to false positives, so when
-// content is bundle JSON, only its text-bearing fields (title, text, file
-// names/paths, and non-binary file contents) are scanned. Any other content
-// (including non-JSON and non-bundle JSON) is scanned in full, unchanged.
-export function extractSecretScanText(content) {
-  const text = String(content ?? "");
+// binary file and asset payloads as base64 text (files[].content and
+// assets[].data with encoding "base64"). The whole content is always
+// scanned, whatever JSON markers it carries, and the decoded payloads are
+// scanned too, so a secret in a base64-encoded text file is caught.
+//
+// Random base64 can match key shapes such as "AIza..." by chance. A match
+// is therefore ignored only when it lies inside a payload that is valid
+// standard base64, and only as many times as it occurs in such payloads.
+// The same text anywhere else in the content is still reported.
+function bundlePayloads(text) {
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return text;
+    return [];
   }
-  if (!parsed || typeof parsed !== "object" || parsed.artifactType !== "bundle") {
-    return text;
+  if (!parsed || typeof parsed !== "object") {
+    return [];
   }
-
-  const parts = [];
-  if (typeof parsed.title === "string") {
-    parts.push(parsed.title);
-  }
-  if (typeof parsed.text === "string") {
-    parts.push(parsed.text);
-  }
-  if (Array.isArray(parsed.files)) {
-    for (const file of parsed.files) {
-      if (!file || typeof file !== "object") {
-        continue;
-      }
-      if (typeof file.path === "string") {
-        parts.push(file.path);
-      }
-      if (typeof file.name === "string") {
-        parts.push(file.name);
-      }
-      if (file.encoding !== "base64" && typeof file.content === "string") {
-        parts.push(file.content);
+  const payloads = [];
+  const collect = (entries, field) => {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (entry && typeof entry === "object" && entry.encoding === "base64" && typeof entry[field] === "string") {
+        payloads.push(entry[field]);
       }
     }
-  }
-  if (Array.isArray(parsed.assets)) {
-    for (const asset of parsed.assets) {
-      if (!asset || typeof asset !== "object") {
-        continue;
-      }
-      if (typeof asset.name === "string") {
-        parts.push(asset.name);
-      }
-      if (typeof asset.caption === "string") {
-        parts.push(asset.caption);
-      }
-      if (asset.encoding !== "base64" && typeof asset.data === "string") {
-        parts.push(asset.data);
-      }
-    }
-  }
-  return parts.join("\n");
+  };
+  collect(parsed.files, "content");
+  collect(parsed.assets, "data");
+  return payloads;
 }
 
+export function scanContentForSecrets(content) {
+  const text = String(content ?? "");
+  const rawMatches = findSecretMatches(text);
+  const payloads = bundlePayloads(text);
+  if (payloads.length === 0) {
+    return rawMatches.map(toFinding);
+  }
+
+  const tolerated = new Map();
+  const decodedMatches = [];
+  for (const payload of payloads) {
+    const compact = payload.replace(/\s+/g, "");
+    if (STRICT_BASE64.test(compact) && compact.length % 4 === 0) {
+      for (const match of findSecretMatches(payload)) {
+        const key = `${match.type}\u0000${match.value}`;
+        tolerated.set(key, (tolerated.get(key) || 0) + 1);
+      }
+    }
+    // Buffer also accepts base64url; undecodable characters are skipped.
+    decodedMatches.push(...findSecretMatches(Buffer.from(compact, "base64").toString("utf8")).map((match) => ({ ...match, index: -1 })));
+  }
+
+  const kept = rawMatches.filter((match) => {
+    const key = `${match.type}\u0000${match.value}`;
+    const remaining = tolerated.get(key) || 0;
+    if (remaining > 0) {
+      tolerated.set(key, remaining - 1);
+      return false;
+    }
+    return true;
+  });
+  return [...kept, ...decodedMatches].map(toFinding);
+}
+
+function toFinding({ type, index, value }) {
+  return { type, index, preview: redactSecret(value) };
+}
+
+// Text that the secret scan covers: the whole content, followed by the
+// decoded text of any base64 bundle payloads.
+export function extractSecretScanText(content) {
+  const text = String(content ?? "");
+  const decoded = bundlePayloads(text).map((payload) => Buffer.from(payload.replace(/\s+/g, ""), "base64").toString("utf8"));
+  return [text, ...decoded].join("\n");
+}
+
+// Only the explicit allowSecrets input flag, a caller option (the
+// ARTIFACTY_ALLOW_SECRETS environment setting or a server flag), can store
+// content with findings. Metadata cannot: `metadata.secretScan` is written by
+// storage as the scan result, so a caller-supplied
+// metadata.secretScan.allowSecrets is ignored here and replaced on save.
 export function assertNoSecrets(input = {}, options = {}) {
-  const findings = scanForSecrets(extractSecretScanText(input.content));
-  const allowSecrets =
-    options.allowSecrets ||
-    input.allowSecrets === true ||
-    input.metadata?.secretScan?.allowSecrets === true;
+  const findings = scanContentForSecrets(input.content);
+  const allowSecrets = Boolean(options.allowSecrets) || input.allowSecrets === true;
 
   if (findings.length > 0 && !allowSecrets) {
     throw Object.assign(new Error(`Secret scan blocked artifact content: ${findings.map((finding) => finding.type).join(", ")}`), {

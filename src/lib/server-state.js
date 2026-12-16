@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
+import { hostname } from "node:os";
 import path from "node:path";
 
 const STORE_ID_FILE = ".store-id";
@@ -103,4 +105,102 @@ export function isSameHostRequest(request) {
   if (!remote) return false;
   if (remote === "::1" || /^127\./.test(remote)) return true;
   return remote === plainAddress(request?.socket?.localAddress);
+}
+
+// DNS rebinding protection. A page on an attacker's domain can make that
+// domain resolve to 127.0.0.1 or a LAN address, so the browser sends the
+// attacker's host name in the Host header. Only host names that the operator
+// expects are accepted. IP literals cannot be rebound and are always allowed.
+// ARTIFACTY_ALLOWED_HOSTS adds comma- or space-separated names; an entry that
+// starts with "." also allows every subdomain, and "*" turns the check off.
+export function allowedHostPolicy({ bindHost, publicBaseUrl, env = process.env, systemHostname = safeHostname() } = {}) {
+  const names = new Set();
+  const suffixes = [];
+  let any = false;
+  const addName = (value) => {
+    const name = normalizeHostName(value);
+    if (name) names.add(name);
+  };
+  for (const entry of String(env.ARTIFACTY_ALLOWED_HOSTS || "").split(/[\s,]+/).map((value) => value.trim().toLowerCase()).filter(Boolean)) {
+    if (entry === "*") any = true;
+    else if (entry.startsWith(".")) { const suffix = normalizeHostName(entry.slice(1)); if (suffix) suffixes.push(suffix); }
+    else addName(parseHostHeader(entry)?.hostname || entry);
+  }
+  const bind = normalizeHostName(String(bindHost || "").replace(/^\[|\]$/g, ""));
+  if (bind) addName(bind);
+  for (const value of [publicBaseUrl, env.ARTIFACTY_URL]) {
+    if (!value) continue;
+    try { addName(new URL(value).hostname.replace(/^\[|\]$/g, "")); } catch { /* Invalid URLs are rejected elsewhere. */ }
+  }
+  // A server listening on a LAN or wildcard address is reached by the
+  // machine's own name (for example name.local through mDNS).
+  if (bind && !isLoopbackName(bind) && !/^127\./.test(bind) && bind !== "::1" && systemHostname) {
+    const base = normalizeHostName(systemHostname);
+    if (base) {
+      const short = base.replace(/\.local$/, "");
+      addName(short);
+      addName(`${short}.local`);
+    }
+  }
+  return { names, suffixes, any };
+}
+
+export function isAllowedHostHeader(value, policy) {
+  if (value === undefined) return true;
+  if (policy?.any) return true;
+  const parsed = parseHostHeader(value);
+  if (!parsed) return false;
+  const { hostname } = parsed;
+  if (isIP(hostname)) return true;
+  if (isLoopbackName(hostname)) return true;
+  if (policy?.names?.has(hostname)) return true;
+  return Boolean(policy?.suffixes?.some((suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`)));
+}
+
+// Parses an HTTP Host header ("name", "name:8787", "[::1]:8787"). Returns
+// null for anything malformed so the caller can reject it.
+export function parseHostHeader(value) {
+  const text = String(value ?? "").trim().toLowerCase();
+  if (!text || text.length > 300) return null;
+  let hostname;
+  let port = "";
+  if (text.startsWith("[")) {
+    const end = text.indexOf("]");
+    if (end < 0) return null;
+    hostname = text.slice(1, end);
+    const rest = text.slice(end + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    port = rest.slice(1);
+    if (isIP(hostname) !== 6) return null;
+    return { hostname, port };
+  }
+  const colons = (text.match(/:/g) || []).length;
+  if (colons > 1) {
+    return isIP(text) === 6 ? { hostname: text, port } : null;
+  }
+  if (colons === 1) {
+    const index = text.lastIndexOf(":");
+    port = text.slice(index + 1);
+    hostname = text.slice(0, index);
+    if (!/^\d{1,5}$/.test(port)) return null;
+  } else {
+    hostname = text;
+  }
+  hostname = normalizeHostName(hostname);
+  return hostname ? { hostname, port } : null;
+}
+
+function normalizeHostName(value) {
+  const name = String(value || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!name) return "";
+  if (isIP(name)) return name;
+  return /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$/.test(name) ? name : "";
+}
+
+function isLoopbackName(hostname) {
+  return hostname === "localhost" || hostname.endsWith(".localhost");
+}
+
+function safeHostname() {
+  try { return hostname(); } catch { return ""; }
 }

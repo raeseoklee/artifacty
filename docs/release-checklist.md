@@ -72,8 +72,9 @@ artifacty doctor
   `Access-Control-Allow-Origin: null` only for `Origin: null` requests, so
   opaque-origin sandbox iframes can import local ESM without weakening sandbox
   flags or using a wildcard CORS policy.
-- Confirm SVG viewer output removes `<script>`, `on*` attributes, and `javascript:` links.
-- Confirm `/raw` preserves the original source.
+- Confirm the SVG viewer frame carries `script-src 'none'` and that its output neutralizes `<script>` elements, `on*` attributes, and `javascript:` links.
+- Confirm `/raw` preserves the original source, carries the `sandbox` Content Security Policy, and returns HTML as `text/plain`.
+- Confirm requests with an unexpected `Host` header fail with `HOST_NOT_ALLOWED`, and browser writes from another local port fail with `NON_LOCAL_ORIGIN`.
 - Test each renderer that executes client code in a browser. Confirm the rendered output.
   A successful HTTP response does not prove that Mermaid or React rendered inside the iframe.
 - Keep `ARTIFACTY_ENABLE_REACT_RENDERER` disabled by default. Enable it only when the operator accepts arbitrary component execution risk.

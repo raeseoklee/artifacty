@@ -577,7 +577,11 @@ test("builds Windows scheduled task installer scripts", async () => {
     assert.match(script, /Register-ScheduledTask/);
     assert.match(script, /ArtifactyServer/);
     assert.match(script, /Start-ScheduledTask/);
-    assert.match(script, /--api-token service-token/);
+    // The token goes to a user-only env file, never into the task's
+    // process arguments.
+    assert.doesNotMatch(script, /--api-token/);
+    assert.match(script, /--env-file=/);
+    assert.match(script, /ARTIFACTY_API_TOKEN="service-token"/);
     assert.match(script, /--mcp-http/);
 
     const result = await serviceCommand("task", {

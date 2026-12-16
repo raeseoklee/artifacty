@@ -1198,7 +1198,9 @@ test("full-scope backup and restore round trip through the admin API", async () 
       method: "POST",
       redirect: "manual",
       headers: { "content-type": "application/x-www-form-urlencoded" },
+      // First-admin setup needs the configured API token.
       body: new URLSearchParams({
+        _token: "test-token",
         email: "admin@example.com",
         name: "Admin",
         password: "password-123"

@@ -297,7 +297,7 @@ export const TRANSLATIONS = {
     "dashboard.pagination": "Pagination",
     "dashboard.pagePosition": "Page {page} of {pages}",
     "dashboard.pageSize": "Per page",
-    "smtp.authHelp": "Leave the username blank to disable SMTP authentication and clear the saved password. With a username, leave the password blank to keep the saved password.",
+    "smtp.authHelp": "Leave the username blank to disable SMTP authentication and clear the saved password. With a username, leave the password blank to keep the saved password. If you change the host, port, TLS mode, or username, enter the password again.",
 
     "artifact.visibility.public": "Public",
     "artifact.visibility.help": "Team requires sign-in. Public allows anonymous viewing only when the server is in public mode. Private server mode always requires sign-in and access permissions.",
@@ -307,6 +307,7 @@ export const TRANSLATIONS = {
     "theme.dark": "Dark",
 
     "smtp.invalidSettings": "Check the host, port, TLS mode, and sender address.",
+    "smtp.passwordRequired": "Enter the SMTP password again when you change the host, port, TLS mode, or username.",
     "smtp.title": "Email / SMTP",
     "smtp.settings": "Outgoing email settings",
     "smtp.help": "Send administrator password resets through your SMTP server. Saving these settings does not send an email.",
@@ -483,6 +484,9 @@ export const TRANSLATIONS = {
     "users.csvHelp": "Use headers: email, name, role, password, password_reset_required. Missing passwords are generated and must be changed at first sign-in.",
     "login.setup": "Create admin account",
     "login.create": "Create admin",
+    "login.setupToken": "API token",
+    "login.setupTokenHelp": "This server has an API token. Enter it to create the first administrator.",
+    "login.setupTokenInvalid": "Enter the server API token to create the first administrator.",
     "ui.never": "Never",
     "ui.active": "Active",
     "ui.revoked": "Revoked",
@@ -1237,7 +1241,7 @@ export const TRANSLATIONS = {
     "dashboard.pagination": "페이지 이동",
     "dashboard.pagePosition": "{pages}페이지 중 {page}페이지",
     "dashboard.pageSize": "페이지당 항목",
-    "smtp.authHelp": "사용자 이름을 비우면 SMTP 인증을 사용하지 않고 저장된 비밀번호도 삭제합니다. 사용자 이름을 입력한 경우 비밀번호를 비워 두면 저장된 비밀번호를 유지합니다.",
+    "smtp.authHelp": "사용자 이름을 비우면 SMTP 인증을 사용하지 않고 저장된 비밀번호도 삭제합니다. 사용자 이름을 입력한 경우 비밀번호를 비워 두면 저장된 비밀번호를 유지합니다. 호스트, 포트, TLS 방식, 사용자 이름을 바꾸면 비밀번호를 다시 입력해야 합니다.",
 
     "artifact.visibility.public": "전체 공개",
     "artifact.visibility.help": "팀 공개는 로그인이 필요합니다. 전체 공개는 서버가 퍼블릭 모드일 때만 익명 열람을 허용합니다. 서버가 프라이빗 모드이면 로그인과 접근 권한이 항상 필요합니다.",
@@ -1247,6 +1251,7 @@ export const TRANSLATIONS = {
     "theme.dark": "다크",
 
     "smtp.invalidSettings": "호스트, 포트, TLS 방식과 보내는 주소를 확인하세요.",
+    "smtp.passwordRequired": "호스트, 포트, TLS 방식, 사용자 이름을 바꿀 때는 SMTP 비밀번호를 다시 입력하세요.",
     "smtp.title": "이메일 / SMTP",
     "smtp.settings": "메일 발송 설정",
     "smtp.help": "관리자가 초기화한 임시 비밀번호를 SMTP 서버로 발송합니다. 설정을 저장하는 것만으로 메일이 발송되지는 않습니다.",
@@ -1423,6 +1428,9 @@ export const TRANSLATIONS = {
     "users.csvHelp": "열 이름은 email, name, role, password, password_reset_required를 사용하세요. 비밀번호를 비워 두면 자동으로 생성되며 첫 로그인 시 변경해야 합니다.",
     "login.setup": "관리자 계정 만들기",
     "login.create": "관리자 만들기",
+    "login.setupToken": "API 토큰",
+    "login.setupTokenHelp": "이 서버에는 API 토큰이 설정되어 있습니다. 첫 관리자를 만들려면 토큰을 입력하세요.",
+    "login.setupTokenInvalid": "첫 관리자를 만들려면 서버 API 토큰을 입력하세요.",
     "ui.never": "사용한 적 없음",
     "ui.active": "활성",
     "ui.revoked": "폐기됨",

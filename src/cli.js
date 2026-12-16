@@ -1158,6 +1158,7 @@ Environment:
   ARTIFACTY_EMBEDDINGS_MAX_CANDIDATES  Max embedding rows scored per semantic/hybrid search. Defaults to 20000
   ARTIFACTY_EMBEDDINGS_SYNC     Set true to index embeddings synchronously (tests only)
   ARTIFACTY_SHARE_MODE     Use lan or team before binding outside localhost
+  ARTIFACTY_ALLOWED_HOSTS  Extra host names the server accepts, separated by commas. A leading dot allows subdomains; * disables the check
   ARTIFACTY_TEAM_WRITE     Set owner to restrict writes on team-visibility artifacts to the owner or an admin
   ARTIFACTY_ALLOW_SECRETS  Set true only to intentionally store detected secrets
   ARTIFACTY_ENABLE_REACT_RENDERER  Set true to execute React artifacts in a sandboxed frame instead of source-only

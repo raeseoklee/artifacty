@@ -73,6 +73,13 @@ function readConfig(db, store) {
   } catch { throw fail("SMTP_SETTINGS_UNREADABLE"); }
 }
 
+function sameSmtpEndpoint(previous, input) {
+  return typeof input?.host === "string" && input.host.trim().toLowerCase() === previous.host.trim().toLowerCase() &&
+    input.port === previous.port &&
+    input.tlsMode === previous.tlsMode &&
+    input.username === previous.username;
+}
+
 function redact(config) {
   const { password, ...settings } = config;
   return { ...settings, hasPassword: Boolean(password) };
@@ -94,6 +101,17 @@ export async function saveSmtpSettings(store, input, { access, audit } = {}) {
       const actor = db.prepare("SELECT id,email FROM users WHERE id=? AND active=1 AND role='admin'").get(access?.userId || "");
       if (!actor) throw Object.assign(new Error("An active administrator is required"), { code: "ADMIN_REQUIRED", statusCode: 403 });
       const previous = readConfig(db, store);
+      // A blank password keeps the saved one only while the destination and
+      // account stay the same. Otherwise an administrator (or a stolen
+      // session) could point the saved credential at another server and
+      // capture it during AUTH.
+      const keepsPassword = input?.username !== "" && input?.password === "" && Boolean(previous.password);
+      if (keepsPassword && !sameSmtpEndpoint(previous, input)) {
+        throw Object.assign(new Error("Enter the SMTP password again when you change the host, port, TLS mode, or username."), {
+          code: "SMTP_PASSWORD_REQUIRED",
+          statusCode: 400
+        });
+      }
       const config = validate({ ...input, password: input?.username === "" ? "" : input?.password === "" ? previous.password : input?.password });
       const key = keyFor(store, true);
       const iv = randomBytes(12);

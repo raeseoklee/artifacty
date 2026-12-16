@@ -1,7 +1,7 @@
 [English](../integrations.md) | 한국어
 
 <!-- 번역 기준: 9e73a9f -->
-<!-- 문장·의미 대조: 2026-10-20, 영문 동시 개정본 기준 -->
+<!-- 문장·의미 대조: 2026-12-16, 영문 동시 개정본 기준 -->
 
 # 에이전트 연동
 
@@ -138,7 +138,8 @@ artifacty users import --file users.csv
 - Cursor: Cursor의 `mcpServers` 구조로 프로젝트 `.cursor/mcp.json`을 작성합니다. 전역 Cursor 설정에는 `--config ~/.cursor/mcp.json`을 사용하세요.
 - `--dry-run`은 파일을 쓰지 않고 생성된 설정을 반환합니다.
 - `--mcp-url <url>`은 중앙 Artifacty에 연결하는 stdio 브리지 모드를 설치합니다. URL에 경로가 없으면 `/mcp`를 추가합니다.
-- `--api-token <token>`으로 지정한 토큰은 브리지 모드용 MCP 환경 설정에 기록됩니다. 중앙 서버에서는 `/account`에서 발급한 개인 토큰을 권장합니다.
+- `--api-token <token>`으로 지정한 토큰은 브리지 모드용 MCP 환경 설정에 기록됩니다. 중앙 서버에서는 `/account`에서 발급한 개인 토큰을 권장합니다. `ARTIFACTY_API_TOKEN`이 들어 있는 설정 파일은 본인 계정만 읽을 수 있도록 `0600` 권한으로 기록합니다. 파일 내용이 이미 같더라도 다시 설치하면 그룹과 기타 사용자의 권한을 제거합니다.
+- 설치 도구는 설정 파일을 원자적으로 교체합니다. 경로가 심볼릭 링크이면 링크 대상이 본인 소유의 일반 파일일 때만 대상에 쓰고 링크는 유지합니다. 대상이 없는 링크, 디렉터리, 다른 사용자의 파일은 `UNSAFE_CONFIG_PATH`로 거부합니다.
 - `--mcp-url`을 지정하고 `--api-token`을 생략하면, 셸의 `ARTIFACTY_API_TOKEN`을 설정 파일에 복사하지 않습니다. 그 토큰은 대개 다른 서버의 토큰이기 때문입니다. 결과에는 경고가 포함됩니다. 중앙 서버가 발급한 토큰을 `--api-token`으로 지정하세요.
 - `--url <url>`은 브라우저 링크만 재정의합니다. 이 옵션만으로 중앙 MCP 연결을 활성화하지는 않습니다.
 - `--timeout <ms>`는 Codex의 `startup_timeout_sec`와 Gemini의 `timeout`을 조정합니다. Claude Code의 시작 제한 시간은 변경하지 않습니다. Claude Code의 제한 시간을 늘리려면 실행 전에 `MCP_TIMEOUT`을 설정하세요.
@@ -268,7 +269,7 @@ Codex는 MCP로 후속 작업용 아티팩트를 직접 게시할 수 있습니�
 - 정리와 설명: `artifacty_collection_create`, `artifacty_collection_update`, `artifacty_explain`
 - 카테고리: `artifacty_category_list`, `artifacty_category_suggest`(읽기 전용), `artifacty_category_create`, `artifacty_category_set_membership`, `artifacty_category_apply`. 이 도구들은 로그인한 개인 사용자로 인증해야 합니다. 에이전트는 카테고리 제안을 먼저 보여 주고, 사용자가 시험 실행 계획을 승인한 뒤에만 카테고리를 변경합니다. 자세한 내용은 [에이전트에게 카테고리 정리 맡기기](organizing-artifacts.md#에이전트에게-카테고리-정리-맡기기)를 참고하세요.
 
-데이터를 변경하는 MCP 도구는 저장 전에 일반적인 API 키와 개인키 패턴을 검사합니다. 의도적으로 예외를 허용하는 경우에만 `allowSecrets: true`를 전달하세요.
+데이터를 변경하는 MCP 도구는 저장 전에 일반적인 API 키와 개인키 패턴을 검사합니다. 의도적으로 예외를 허용하는 경우에만 `allowSecrets: true`를 전달하세요. 번들 아티팩트는 번들 JSON 전체와 함께 base64로 저장한 파일·자산 데이터를 디코딩한 내용도 검사합니다. 입력에 `metadata.secretScan.allowSecrets` 값을 넣어도 비밀정보 저장을 허용하지 않으며, Artifacty는 이 값을 무시합니다.
 
 ### 아티팩트를 만들기 전에 묻기
 
@@ -401,13 +402,13 @@ node src/cli.js service uninstall --dry-run
 
 다른 호스트용 정의를 준비할 때는 `--platform macos|linux|windows`를 사용하세요. 출력 경로는 `--path`로 지정할 수 있습니다. 운영체제별 별칭인 `--plist`, `--unit`, `--script`도 사용할 수 있습니다.
 
-생성된 서비스는 `--host`와 `--home`을 명시해 `src/server.js`를 실행합니다. 포트를 설정하면 `--port`도 포함합니다. 포트를 지정하지 않으면 기본 포트가 사용 중일 때 다른 포트를 선택하는 동작을 유지합니다. `--api-token`, `--share-mode`, `--allow-secrets`를 지정하면 생성된 정의에도 해당 값을 보존합니다.
+생성된 서비스는 `--host`와 `--home`을 명시해 `src/server.js`를 실행합니다. 포트를 설정하면 `--port`도 포함합니다. 포트를 지정하지 않으면 기본 포트가 사용 중일 때 다른 포트를 선택하는 동작을 유지합니다. `--api-token`, `--share-mode`, `--allow-secrets`를 지정하면 생성된 정의에도 해당 값을 보존합니다. 정의에 API 토큰이 들어갈 수 있으므로 `service install`은 소유자만 읽고 쓸 수 있는 `0600` 권한으로 파일을 기록합니다.
 
 서비스 활성화는 운영체제의 서비스 관리자가 담당합니다.
 
 - macOS: `launchctl load ~/Library/LaunchAgents/com.artifacty.server.plist`
 - Linux: 먼저 `sudo loginctl enable-linger $USER`를 실행한 뒤 `systemctl --user enable --now com.artifacty.server.service`를 실행합니다.
-- Windows: 생성된 PowerShell 스크립트를 실행합니다. 이 스크립트가 `ArtifactyServer` 예약 작업을 등록하고 시작합니다.
+- Windows: 생성된 PowerShell 스크립트를 실행합니다. 이 스크립트가 `ArtifactyServer` 예약 작업을 등록하고 시작합니다. 다른 로컬 사용자도 프로세스 인수를 읽을 수 있으므로, 예약 작업에는 API 토큰을 명령줄 인수로 넘기지 않습니다. 토큰을 설정했다면 스크립트가 스크립트 옆의 `artifacty-server.env`에 토큰을 기록하고 현재 사용자에게만 접근 권한을 준 뒤, Node를 `--env-file`로 시작합니다. 토큰은 따옴표, `#`, 백슬래시가 없는 출력 가능한 ASCII 문자여야 합니다. `service uninstall`은 이 파일도 삭제합니다.
 
 Linux 중앙 서버에서는 linger를 활성화하지 않으면 사용자의 systemd 관리자가 종료될 때 사용자 서비스도 중지됩니다. `loginctl show-user $USER -p Linger`로 설정을 확인하세요. 결과가 `Linger=yes`여야 합니다. linger가 없으면 로그아웃 후 Artifacty가 중지되고, 사용자가 다시 로그인해야 사용할 수 있게 될 수 있습니다.
 

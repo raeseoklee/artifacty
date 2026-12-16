@@ -33,11 +33,23 @@ Artifacty treats artifact content as untrusted:
 - HTML, SVG, Mermaid, and React render in sandboxed frames. Each frame uses
   a scoped Content Security Policy (CSP).
 - React execution is disabled unless `ARTIFACTY_ENABLE_REACT_RENDERER=true`.
-- Mutating browser routes reject cross-origin writes. They allow loopback and
-  same-origin requests.
+- Raw content is served with a `sandbox` Content Security Policy that blocks
+  scripts. Raw HTML is returned as `text/plain` source.
+- Mutating browser routes accept only requests from this server's exact
+  origin (scheme, host, and port). A page on another port of the same
+  computer is a different origin.
+- Every request must use an allowed host name. By default, Artifacty accepts
+  IP addresses, `localhost`, the bind host, and the host of `ARTIFACTY_URL`.
+  `ARTIFACTY_ALLOWED_HOSTS` adds more names. Other names receive `403` with
+  `HOST_NOT_ALLOWED`.
+- If `ARTIFACTY_API_TOKEN` is set and no user account exists, creating the
+  first administrator and opening browser pages require that token.
 - API token checks use constant-time digest comparison.
-- Before storage, Artifacty scans content for common API keys and private keys.
-  The caller can explicitly allow content that contains these keys.
+- Before storage, Artifacty scans content for common API keys and private keys,
+  including the decoded base64 payloads of bundle artifacts. Only the
+  `--allow-secrets` option, the `allowSecrets` input flag, or
+  `ARTIFACTY_ALLOW_SECRETS=true` can store content with findings. Artifact
+  metadata cannot.
 
 Administrators can select public or private site access. Private mode requires
 a personal account and limits artifact access to owners, administrators, and
@@ -45,7 +57,11 @@ users with direct or team grants. A grant permits reading, commenting, or editin
 Token scopes further restrict API and MCP actions.
 
 Administrators can also restrict HTTP access by IP address or CIDR range.
-Artifacty checks the TCP peer address and does not trust forwarding headers.
+Artifacty checks the TCP peer address. If `ARTIFACTY_TRUSTED_PROXIES` lists
+the peer, Artifacty instead checks the client address from `X-Forwarded-For`.
+For those trusted proxies, `X-Forwarded-Proto` and `X-Forwarded-Host` also
+count for the browser origin check. Without that setting, Artifacty ignores
+forwarding headers.
 In private mode, an administrator must explicitly enable public share links.
 
 Artifacty does not provide TLS termination, remote OAuth, or a hosted sync

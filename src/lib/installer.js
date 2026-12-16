@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -103,6 +104,7 @@ export async function installClaude(options = {}) {
     agent: "claude",
     path: targetPath,
     dryRun: options.dryRun,
+    sensitive: configHasSecret(next.mcpServers.artifacty),
     content: `${JSON.stringify(next, null, 2)}\n`
   });
 }
@@ -128,6 +130,7 @@ export async function installGemini(options = {}) {
     agent: "gemini",
     path: targetPath,
     dryRun: options.dryRun,
+    sensitive: configHasSecret(next.mcpServers.artifacty),
     content: `${JSON.stringify(next, null, 2)}\n`
   });
 }
@@ -152,6 +155,7 @@ export async function installCopilot(options = {}) {
     agent: "copilot",
     path: targetPath,
     dryRun: options.dryRun,
+    sensitive: configHasSecret(next.servers.artifacty),
     content: `${JSON.stringify(next, null, 2)}\n`
   });
 }
@@ -173,6 +177,7 @@ export async function installCursor(options = {}) {
     agent: "cursor",
     path: targetPath,
     dryRun: options.dryRun,
+    sensitive: configHasSecret(next.mcpServers.artifacty),
     content: `${JSON.stringify(next, null, 2)}\n`
   });
 }
@@ -180,7 +185,8 @@ export async function installCursor(options = {}) {
 export async function installCodex(options = {}) {
   const targetPath = path.resolve(options.configPath || path.join(options.userHome || homedir(), ".codex", "config.toml"));
   const existing = await readTextFile(targetPath, "");
-  const block = codexTomlBlock(createMcpServerConfig(options), {
+  const config = createMcpServerConfig(options);
+  const block = codexTomlBlock(config, {
     timeoutMs: normalizeTimeoutMs(options.timeout)
   });
   const next = replaceTomlBlock(existing, "mcp_servers.artifacty", block);
@@ -189,6 +195,7 @@ export async function installCodex(options = {}) {
     agent: "codex",
     path: targetPath,
     dryRun: options.dryRun,
+    sensitive: configHasSecret(config),
     content: next
   });
 }
@@ -242,13 +249,20 @@ export function replaceTomlBlock(existing, dottedName, block) {
   return `${trimmed}${trimmed ? "\n\n" : ""}${block}`;
 }
 
-async function writeInstallFile({ agent, path: targetPath, dryRun, content }) {
+function configHasSecret(config) {
+  return Boolean(config?.env?.ARTIFACTY_API_TOKEN);
+}
+
+async function writeInstallFile({ agent, path: targetPath, dryRun, content, sensitive = false }) {
   const current = await readTextFile(targetPath, "");
   const changed = current !== content;
 
   if (!dryRun && changed) {
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content, "utf8");
+    await writeConfigFileAtomic(targetPath, content, { private: sensitive });
+  } else if (!dryRun && sensitive) {
+    // The file already has this content (and the token), but an earlier
+    // version of the installer may have left it readable by other users.
+    await restrictExistingFile(targetPath);
   }
 
   return {
@@ -258,6 +272,86 @@ async function writeInstallFile({ agent, path: targetPath, dryRun, content }) {
     dryRun: Boolean(dryRun),
     content
   };
+}
+
+// Writes a configuration or service file without leaving a partial file
+// behind: the content goes to a new temporary file in the same directory,
+// which is then renamed over the target. With `private: true` the file is
+// created with mode 0600 (owner read/write only), because it holds an API
+// token; otherwise an existing file keeps its mode. A symbolic link is
+// followed only when it points to a regular file owned by the current user
+// (for example a config kept in a dotfiles repository), and the link itself
+// is kept. Anything else (a dangling link, a directory, another user's
+// file) is refused.
+export async function writeConfigFileAtomic(targetPath, content, options = {}) {
+  const finalPath = await resolveWritableTarget(path.resolve(targetPath));
+  let existingMode = null;
+  try {
+    existingMode = (await stat(finalPath)).mode & 0o777;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const directory = path.dirname(finalPath);
+  await mkdir(directory, { recursive: true });
+  const mode = options.private ? 0o600 : (existingMode ?? 0o666);
+  const tempPath = path.join(directory, `.${path.basename(finalPath)}.${randomUUID()}.tmp`);
+  try {
+    // "wx" fails instead of following a symlink planted at the temp path.
+    await writeFile(tempPath, content, { encoding: "utf8", mode, flag: "wx" });
+    if (!options.private && existingMode !== null) {
+      // The process umask may have removed bits the existing file had.
+      await chmod(tempPath, existingMode);
+    }
+    await rename(tempPath, finalPath);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => {});
+    throw error;
+  }
+  return finalPath;
+}
+
+async function restrictExistingFile(targetPath) {
+  let finalPath;
+  try {
+    finalPath = await resolveWritableTarget(path.resolve(targetPath));
+    const info = await stat(finalPath);
+    if ((info.mode & 0o077) !== 0) {
+      await chmod(finalPath, 0o600);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
+async function resolveWritableTarget(targetPath) {
+  let info;
+  try {
+    info = await lstat(targetPath);
+  } catch (error) {
+    if (error.code === "ENOENT") return targetPath;
+    throw error;
+  }
+  if (info.isSymbolicLink()) {
+    let realTarget;
+    try {
+      realTarget = await realpath(targetPath);
+    } catch (error) {
+      throw Object.assign(new Error(`Refusing to write ${targetPath}: it is a symbolic link to a missing file`), { code: "UNSAFE_CONFIG_PATH", cause: error });
+    }
+    const realInfo = await stat(realTarget);
+    if (!realInfo.isFile() || !ownedByCurrentUser(realInfo)) {
+      throw Object.assign(new Error(`Refusing to write ${targetPath}: it is a symbolic link to a file that is not a regular file owned by you`), { code: "UNSAFE_CONFIG_PATH" });
+    }
+    return realTarget;
+  }
+  if (!info.isFile()) {
+    throw Object.assign(new Error(`Refusing to write ${targetPath}: it is not a regular file`), { code: "UNSAFE_CONFIG_PATH" });
+  }
+  return targetPath;
+}
+
+function ownedByCurrentUser(info) {
+  return typeof process.getuid !== "function" || info.uid === process.getuid();
 }
 
 async function readJsonConfigFile(filePath) {
