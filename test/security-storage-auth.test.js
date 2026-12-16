@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   changeUserPassword,
   countUsers,
@@ -172,7 +172,7 @@ test("login for an unknown email still runs one password hash", async () => {
 test("createFirstAdminUser creates at most one administrator across processes", async () => {
   await withStore("artifacty-sec-first-admin-", async (store, home) => {
     const script = `
-      const { createStore, createFirstAdminUser } = await import(${JSON.stringify(path.join(repoRoot, "src/lib/storage.js"))});
+      const { createStore, createFirstAdminUser } = await import(${JSON.stringify(pathToFileURL(path.join(repoRoot, "src/lib/storage.js")).href)});
       const store = createStore({ home: process.argv[1] });
       const results = await Promise.all([0, 1, 2].map((n) => createFirstAdminUser(store, { email: "admin" + process.argv[2] + n + "@example.test", password: "password123" }).catch((error) => error.code || error.message)));
       process.stdout.write(JSON.stringify(results.map((value) => value && typeof value === "object" ? "created" : value)));
