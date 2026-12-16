@@ -41,7 +41,7 @@ artifacty doctor
 - Verify recovery commands against temporary stores only. See [upgrade snapshots and recovery](upgrade-backups.md).
 - Confirm mandatory schema snapshots complete before migrations change the store.
 - Check the Node.js 22.16.0 minimum. The Release candidate matrix runs it. The optional Babel 8 renderer requires Node `^22.18.0 || >=24.11.0`.
-- Check Mermaid 12.3.0 in an ES2024-capable browser. `package.json` pins this exact version, because the published package has no lockfile and a range would install a version CI never tested. Change the pin only as a reviewed update. Preserve its `classic` look, `dagre` layout, and `default` theme.
+- Check Mermaid 12.4.1 in an ES2024-capable browser. `package.json` pins this exact version, because the published package has no lockfile and a range would install a version CI never tested. Change the pin only as a reviewed update. Preserve its `classic` look, `dagre` layout, and `default` theme.
 
 ## Packaging
 
