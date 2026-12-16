@@ -364,12 +364,13 @@ test("M5: /api/audit-equivalent listAuditEvents does not leak a private saved vi
       audit: { userId: owner.id }
     });
 
-    // listAuditEvents has no per-artifact-less-row visibility filter (those
-    // rows carry artifactId: ""), so the fix must be that the metadata
-    // itself never carries the private view's name -- confirm that holds
-    // for every caller, not just a non-owner.
+    // Store-wide rows (artifactId: "") are for administrators only. Even a
+    // caller that does receive them must not see a private view's name.
     for (const access of [otherAccess, ownerAccess]) {
-      const events = await listAuditEvents(store, { access, limit: 500 });
+      const visible = await listAuditEvents(store, { access, limit: 500 });
+      assert.equal(visible.some((e) => e.action === "view-create"), false);
+
+      const events = await listAuditEvents(store, { access, includeStoreEvents: true, limit: 500 });
       const privateEvent = events.find((e) => e.action === "view-create" && e.metadata?.viewId === privateView.id);
       const sharedEvent = events.find((e) => e.action === "view-create" && e.metadata?.viewId === sharedView.id);
       assert.ok(privateEvent, "the view-create audit row must still exist");

@@ -130,7 +130,7 @@ ARTIFACTY_BOOTSTRAP_TOKEN="$(artifacty token --raw)"
 artifacty serve --host 10.0.0.50 --share-mode team --api-token "$ARTIFACTY_BOOTSTRAP_TOKEN" --mcp-http --foreground
 ```
 
-Open `http://10.0.0.50:8787/login` to create the first administrator, then issue a personal token at `/account`. Keep the server terminal running. In a Bash terminal on each client machine, read that token without echoing it and install the client configuration:
+Open `http://10.0.0.50:8787/login`, enter `$ARTIFACTY_BOOTSTRAP_TOKEN` in the **API token** field, and create the first administrator. Until that account exists, this server requires the token for browser pages too. Then issue a personal token at `/account`. Keep the server terminal running. In a Bash terminal on each client machine, read that token without echoing it and install the client configuration:
 
 ```bash
 read -r -s -p "Personal API token: " ARTIFACTY_PERSONAL_TOKEN
@@ -378,7 +378,13 @@ and refuses to run when the target store already has users unless
 `forceUsers`/`--force-users` is also set, since that would silently merge or
 overwrite existing accounts. Restoring a bundle written before this feature
 (no `bundleVersion`/`scope` header) is still supported and is always treated
-as artifacts-only. For large migrations or scripted server moves, use
+as artifacts-only. Before a restore changes anything, Artifacty validates every
+artifact entry. An invalid artifact ID fails with `INVALID_BACKUP_ARTIFACT_ID`.
+A recorded version path that is not `artifacts/<id>/v<n>.<ext>` for that same
+artifact and version fails with `INVALID_BACKUP_PATH`. Duplicate IDs, invalid
+version numbers, and unsupported formats fail with `INVALID_BACKUP`. Artifacty
+never uses the recorded path to write files; it derives each version file path
+from the artifact ID, version number, and format. For large migrations or scripted server moves, use
 `artifacty backup --full` and
 `artifacty import-store --file ./artifacty-backup.json --confirm replace-all`.
 
@@ -745,9 +751,12 @@ policy check after the deadline, even across server restarts. A second change is
 blocked while confirmation is pending. Mode changes offer a preview of how many
 artifacts will become anonymously readable before you apply them.
 
-Address checks use the actual TCP peer, including IPv4-mapped IPv6 addresses;
-`X-Forwarded-For` and `Forwarded` are not trusted. Behind a reverse proxy, the
-peer is the proxy: enforce end-user IP restrictions at that proxy. Local stdio
+Address checks use the actual TCP peer, including IPv4-mapped IPv6 addresses.
+`Forwarded` is never trusted. `X-Forwarded-For` is read only when the peer is
+listed in `ARTIFACTY_TRUSTED_PROXIES`; the check then uses the client address
+from that header. Without a trusted proxy list, the peer behind a reverse proxy
+is the proxy: enforce end-user IP restrictions at that proxy. See
+[docs/network-sharing.md](docs/network-sharing.md#reverse-proxies-and-audit-addresses). Local stdio
 MCP and CLI operations do not have an HTTP source IP and are not covered by the
 network allowlist.
 
@@ -816,21 +825,26 @@ manuals with the intended users or teams from each artifact's Sharing page.
 - Once any user account exists, artifacts use `visibility` (`public`, `team`, or `private`; the administrator's default applies when it is omitted, `team` unless configured) and `ownerUserId`. In public server mode, `public` allows anonymous read-only access; `team` requires authentication; `private` permits only the owner or administrator. Writes and owner-management operations remain permission-checked. In private mode, explicit sharing controls access. Restricted reads return 404 to avoid disclosing existence. The no-account single-user mode remains a separate local behavior. Change visibility or ownership through `POST /api/artifacts/:id/visibility`, `POST /api/artifacts/:id/owner`, `artifacty visibility <id> private|team|public`, or `artifacty_set_visibility`. Owners and administrators manage shares through `GET`, `PUT`, or `PATCH /api/artifacts/:id/sharing`, or with `artifacty_get_sharing` and `artifacty_set_sharing`.
 - HTTP and MCP-over-HTTP requests are rate limited per `(token or user or remote address, bucket)` in fixed one-minute windows: `write` (mutating routes, default 120/min, `ARTIFACTY_RATE_WRITE_PER_MIN`), `auth` (`/login`, default 10/min per address, `ARTIFACTY_RATE_AUTH_PER_MIN`), and `search` (`GET /api/artifacts?q=`, default 300/min, `ARTIFACTY_RATE_SEARCH_PER_MIN`). Rate limiting is disabled on a loopback bind unless `ARTIFACTY_RATE_LIMIT=always`, and always disabled with `ARTIFACTY_RATE_LIMIT=off`. Exceeding a limit returns `429` with a `Retry-After` header, `code: "rate_limited"`, and a rate-limited `rate-limited` audit row.
 - To bind outside localhost, set `ARTIFACTY_SHARE_MODE=lan` or `team` and also set `ARTIFACTY_API_TOKEN`.
+- If `ARTIFACTY_API_TOKEN` is set and no user account exists, the first-administrator form at `/login` requires that token. Until the first administrator exists, browser pages, raw content, and renderer frames also require the token. Opening a page with a valid `?token=` sets an `HttpOnly` read-only `artifacty_read` cookie (derived from the token, seven days, `SameSite=Lax`) so the browser can keep navigating; it grants no API, MCP, or write access. See [docs/network-sharing.md](docs/network-sharing.md#first-administrator-on-a-token-protected-server).
+- Every HTTP request must use an allowed host name, which protects local servers from DNS rebinding. By default, Artifacty accepts IP addresses, `localhost` and `*.localhost`, the bind host, the host of `ARTIFACTY_URL`, and, on a non-loopback bind, the computer's host name and `<name>.local`. Add names with `ARTIFACTY_ALLOWED_HOSTS`. Other names receive `403` with `code: "HOST_NOT_ALLOWED"`. See [docs/network-sharing.md](docs/network-sharing.md#allowed-host-names).
+- Changing your own password at `/account/password` signs out your other browser sessions. The session that made the change stays signed in. Personal API tokens remain valid; revoke them separately at `/account` if needed.
 - Non-local sharing is intended for trusted LAN or VPN sessions. Prefer a specific interface IP over `0.0.0.0`, keep React rendering disabled, and see [docs/network-sharing.md](docs/network-sharing.md).
 - Non-local binding prints a startup warning because Artifacty does not terminate TLS.
-- Before storing artifact content, Artifacty scans it for common API keys and private keys. Use `--allow-secrets` or `ARTIFACTY_ALLOW_SECRETS=true` only for intentional exceptions.
+- Before storing artifact content, Artifacty scans it for common API keys and private keys. For bundle artifacts, it scans the complete bundle JSON and the decoded text of base64 `files[].content` and `assets[].data` payloads. Use `--allow-secrets`, the `allowSecrets` input flag, or `ARTIFACTY_ALLOW_SECRETS=true` only for intentional exceptions. Artifact metadata cannot allow secrets: Artifacty ignores a caller-supplied `metadata.secretScan.allowSecrets` and replaces `metadata.secretScan` with its own scan result.
+- MCP client configuration files that contain `ARTIFACTY_API_TOKEN`, and generated service definitions, are written with mode `0600` (owner read and write only). Reinstalling a configuration that already contains the token also removes group and other permissions from it. The installer replaces files atomically. It follows a symbolic link only if the link points to a regular file that you own, and refuses other links with `UNSAFE_CONFIG_PATH`.
 - Creates, updates, reads, imports, archives, restores, no-op browser edits, and admin version repair/delete actions write audit events to SQLite. Legacy artifacts without a stored publisher are best-effort backfilled from their first `create` or `import` audit actor.
 - CodeMirror editor/viewer and renderer assets are served from local npm dependencies through a package allowlist, not from a public CDN. JavaScript asset routes answer `Origin: null` requests with `Access-Control-Allow-Origin: null` so sandboxed renderer iframes can import local ESM without `allow-same-origin`.
-- Mutating HTTP routes reject non-local browser origins.
+- Mutating HTTP routes accept browser requests only from this server's exact origin: the same scheme, host, and port. Pages on other `localhost` ports are rejected with `NON_LOCAL_ORIGIN`. Requests without an `Origin` header, such as those from scripts and agents, are accepted unless `Sec-Fetch-Site` reports a cross-site or same-site request.
 - HTML artifacts render in a sandboxed iframe. In-document links (`#id`) ask the viewer page to scroll to the target instead of navigating the frame, because a `srcdoc` frame would resolve them against the Artifacty URL and load it without the session cookie.
-- SVG artifacts render in a scriptless sandboxed iframe and are sanitized for `<script>`, `on*` attributes, and `javascript:` links in the viewer. The raw source remains unchanged.
+- SVG artifacts render in a sandboxed iframe whose policy blocks scripts (`script-src 'none'`). As an additional measure, the viewer renames `<script>` elements and `on*` attributes to inert names and replaces `javascript:` link targets with `about:invalid#`. The raw source remains unchanged.
+- `/artifacts/:id/raw` and the raw content of shared links are served with a `sandbox` Content Security Policy that blocks scripts. HTML content (`text/html` or `application/xhtml+xml`) is returned as `text/plain` source, not as a rendered page; use the artifact viewer to see it rendered. A version's content type cannot declare an active type, such as HTML, SVG, XML, or JavaScript, that does not belong to its format. In that case, Artifacty stores and serves the format's own type instead; for example, a Markdown version is never served as `text/html`.
 - Mermaid artifacts render with the vendored local Mermaid package in a sandboxed iframe without `allow-same-origin`.
 - React artifacts are source-only by default. Set `ARTIFACTY_ENABLE_REACT_RENDERER=true` to execute them in a sandboxed frame with a frame-scoped CSP that permits JSX transformation.
 - SARIF artifacts render a bounded findings summary and keep the full formatted JSON behind a raw-source details panel. The viewer adds client-side level filter chips (error/warning/note), a rule id text filter, and sort-by-level/rule/location over the rendered set, all as progressive enhancement (the server output is already correct without JS).
-- CSV artifacts render as an escaped table with size limits. `/raw` preserves the original text. The viewer adds client-side numeric-aware column sort (click a header) and a per-column contains filter, with a visible row count.
+- CSV artifacts render as an escaped table with size limits. `/raw` preserves the original text. In `format=csv` exports, a cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a leading `'` so spreadsheet applications show it as text, not as a formula. Plain numbers such as `-1.5` keep their original form. Values such as `+82-10-1234` or `@alice` also receive the `'`, so a CSV exported and imported again can differ from the stored artifact. Use `/raw` for the unchanged original. The viewer adds client-side numeric-aware column sort (click a header) and a per-column contains filter, with a visible row count.
 - `GET /artifacts/:id/export?format=csv&sort=<col>&dir=asc|desc&filter=<col>:<text>[,...]` and `GET /artifacts/:id/export?format=sarif&level=error,warning&rule=<text>` re-parse the stored original (never `/raw` itself), apply the filter/sort, and stream a fresh file with `Content-Disposition: attachment`, capped at the max artifact byte size. Invalid parameters return 400 with `code: "invalid_export"`.
 - Image and video artifacts store base64 media inline, render safe previews, and decode bytes through `/raw`.
-- Markdown artifacts render fenced code blocks with CodeMirror read-only syntax highlighting client-side (the server output stays plain escaped HTML, so no-JS contexts still work), render ```mermaid``` fences through the same sandboxed Mermaid iframe as whole-document Mermaid artifacts (one lazily created iframe per diagram, capped by `ARTIFACTY_MAX_INLINE_DIAGRAMS`, default 20; extra diagrams stay as escaped code), render task lists as disabled checkboxes, and wrap tables in a horizontally scrolling container. Inline HTML in Markdown is always escaped.
+- Markdown artifacts render fenced code blocks with CodeMirror read-only syntax highlighting client-side (the server output stays plain escaped HTML, so no-JS contexts still work), render ```mermaid``` fences through the same sandboxed Mermaid iframe as whole-document Mermaid artifacts (one lazily created iframe per diagram, capped by `ARTIFACTY_MAX_INLINE_DIAGRAMS`, default 20; extra diagrams stay as escaped code), render task lists as disabled checkboxes, and wrap tables in a horizontally scrolling container. Inline HTML in Markdown is always escaped. Markdown links work only with `http`, `https`, `mailto`, and relative URLs; images work only with `http`, `https`, and relative URLs. A link or image with any other scheme renders as plain text.
 - Notebook (`.ipynb`) artifacts store the original notebook JSON unchanged. The viewer renders cells in order (Markdown cells through the same embedded Markdown pipeline, code cells as highlighted escaped source with their execution count), with outputs limited to `text/plain`, `text/markdown`, `image/png`, `image/jpeg`, `image/svg+xml` (scriptless sandboxed iframe), and `text/html` (sandboxed iframe); other output MIME types show a placeholder. Outputs over 2 MB are replaced with a truncation notice. Rendering is limited to the first 500 cells.
 - Treat artifact content as untrusted. Use the raw view when handing content back to an agent.
 - npm releases are published with GitHub Actions OIDC Trusted Publishing after lint, test, and smoke checks pass.
@@ -856,6 +870,7 @@ The table lists every `ARTIFACTY_*` variable that Artifacty reads. `node src/cli
 | `ARTIFACTY_UPGRADE_BACKUP_KEEP` | Automatic upgrade snapshots to retain; integer from 1 to 1000 | `3` |
 | `ARTIFACTY_URL` | Public URL override; otherwise CLI/MCP read the last running server URL | — |
 | `ARTIFACTY_TRUSTED_PROXIES` | Trusted proxy IP/CIDR list, separated by commas or newlines; empty ignores forwarded headers | Unset |
+| `ARTIFACTY_ALLOWED_HOSTS` | Extra host names accepted in the `Host` header, separated by commas or spaces. A leading dot (`.example.com`) also accepts subdomains; `*` turns off the check. IP addresses, `localhost`, the bind host, and the `ARTIFACTY_URL` host are always accepted | Unset |
 | `ARTIFACTY_HOST` | Bind host for the HTTP server | `127.0.0.1` |
 | `ARTIFACTY_PORT` | Bind port for the HTTP server | `8787` |
 | `ARTIFACTY_MCP_URL` | Central MCP HTTP endpoint used by bridge mode | — |

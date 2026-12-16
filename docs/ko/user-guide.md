@@ -277,7 +277,7 @@ MCP의 `artifacty_info`는 적용 중인 값을 `artifactDefaults`로 알려 주
 
 ![비밀번호 재설정 이메일 — English UI](../assets/screenshots/email.png)
 
-**Email / SMTP**에서 **Enable password reset emails**를 선택한 뒤 호스트, 포트, TLS 방식과 발신 주소를 입력하고 **Save email settings**로 저장하세요. 저장만으로 이메일을 보내지는 않습니다. SMTP 비밀번호는 암호화해 저장하며 TLS와 인증서 검증을 사용합니다. 실제 재설정 이메일은 수신자에게 전달되었는지 별도로 확인해야 합니다. SMTP 서버가 메일을 수락했다는 결과만으로 받은편지함 도착을 확인할 수는 없습니다. [SMTP 안내](smtp.md)를 참고하세요.
+**Email / SMTP**에서 **Enable password reset emails**를 선택한 뒤 호스트, 포트, TLS 방식과 발신 주소를 입력하고 **Save email settings**로 저장하세요. 저장만으로 이메일을 보내지는 않습니다. 호스트, 포트, TLS 방식, 사용자 이름을 바꿀 때는 SMTP 비밀번호를 다시 입력하세요. 비밀번호를 비워 두면 이 설정이 그대로일 때만 저장된 비밀번호를 유지합니다. SMTP 비밀번호는 암호화해 저장하며 TLS와 인증서 검증을 사용합니다. 실제 재설정 이메일은 수신자에게 전달되었는지 별도로 확인해야 합니다. SMTP 서버가 메일을 수락했다는 결과만으로 받은편지함 도착을 확인할 수는 없습니다. [SMTP 안내](smtp.md)를 참고하세요.
 
 ### 계정과 API 토큰
 
@@ -288,6 +288,8 @@ MCP의 `artifacty_info`는 적용 중인 값을 `artifactDefaults`로 알려 주
 ![폐기한 토큰이 있는 API 토큰 목록 — English UI](../assets/screenshots/account-token-revoked.png)
 
 같은 페이지에 **Preferences**(환경 설정) 섹션도 있습니다. 카테고리 사이에서 아티팩트를 끌어 놓을 때 이동할지 복사할지 정합니다. [끌어 놓기 기본 동작 선택](organizing-artifacts.md#끌어-놓기-기본-동작-선택)을 참고하세요.
+
+자신의 비밀번호를 바꾸려면 **Password**(`/account/password`)를 열고 현재 비밀번호와 새 비밀번호를 입력한 뒤 **Change password**를 선택하세요. 비밀번호를 바꾸면 다른 브라우저 세션은 모두 로그아웃되고, 변경에 사용한 브라우저는 로그인 상태를 유지합니다. 개인 API 토큰은 계속 유효합니다. 토큰이 노출되었다고 의심되면 이 페이지에서 토큰도 폐기하세요.
 
 ### 알림
 

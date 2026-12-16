@@ -3892,7 +3892,7 @@ function htmlFrameContent(content) {
 
 function svgFrameContent(content) {
   const sanitized = sanitizeSvg(content);
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;min-height:100%;background:#fff;}body{display:grid;place-items:center;padding:16px;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${sanitized}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;min-height:100%;background:#fff;}body{display:grid;place-items:center;padding:16px;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${sanitized}</body></html>`;
 }
 
 function mermaidFrameContent(content) {
@@ -4055,15 +4055,18 @@ function mermaidFrameContent(content) {
 </html>`;
 }
 
-function sanitizeSvg(content) {
-  return String(content || "")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
-    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
-    .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")
-    .replace(/\s(?:href|xlink:href)\s*=\s*"javascript:[^"]*"/gi, "")
-    .replace(/\s(?:href|xlink:href)\s*=\s*'javascript:[^']*'/gi, "")
-    .replace(/\s(?:href|xlink:href)\s*=\s*javascript:[^\s>]+/gi, "");
+// SVG renders only in a srcdoc frame with sandbox="" (scripts, forms,
+// popups, and top navigation disabled) and a `script-src 'none'` policy, so
+// the no-script guarantee comes from the frame, not from this function. This
+// is defense in depth only. It never deletes text, so removing one match
+// cannot join its neighbors into a new one, and every pattern runs in linear
+// time: script tags and event-handler attribute names are renamed, and
+// javascript: URLs in href attributes are replaced with an inert URL.
+export function sanitizeSvg(content) {
+  return String(content ?? "")
+    .replace(/<(\/?)script/gi, "<$1artifacty-blocked-script")
+    .replace(/([\s/"'])on([a-z]+)(?=\s*=)/gi, "$1data-artifacty-blocked-$2")
+    .replace(/(href\s*=\s*["']?)javascript:/gi, "$1about:invalid#");
 }
 
 function jsonForScript(value) {
@@ -4213,15 +4216,29 @@ function markdownToHtml(markdown, diagramState = createMermaidDiagramState()) {
 
 // Only web, mail, in-page, and relative links are followed; anything with
 // another scheme (javascript:, data:, vbscript:, file:) renders as text.
-function safeMarkdownUrl(value, { image = false } = {}) {
-  const href = String(value || "").trim();
+// The scheme is decided by the WHATWG URL parser, the same algorithm the
+// browser applies to the attribute, after the same preprocessing: browsers
+// drop TAB, LF, and CR anywhere in a URL and trim leading and trailing C0
+// controls and spaces, so "java\tscript:" is a javascript: URL. Relative
+// URLs resolve against an http: base and are kept as written.
+const MARKDOWN_URL_BASE = "http://artifacty.invalid/";
+const MARKDOWN_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const MARKDOWN_IMAGE_PROTOCOLS = new Set(["http:", "https:"]);
+
+export function safeMarkdownUrl(value, { image = false } = {}) {
+  const href = String(value ?? "")
+    .replace(/[\t\n\r]/g, "")
+    .replace(/^[\u0000- ]+/, "")
+    .replace(/[\u0000- ]+$/, "");
   if (!href) return "";
-  if (href.startsWith("#") || href.startsWith("/") || href.startsWith("./") || href.startsWith("../") || href.startsWith("?")) return href;
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase();
-  if (!scheme) return href;
-  if (scheme === "http" || scheme === "https") return href;
-  if (!image && scheme === "mailto") return href;
-  return "";
+  let parsed;
+  try {
+    parsed = new URL(href, MARKDOWN_URL_BASE);
+  } catch {
+    return "";
+  }
+  const allowed = image ? MARKDOWN_IMAGE_PROTOCOLS : MARKDOWN_LINK_PROTOCOLS;
+  return allowed.has(parsed.protocol) ? href : "";
 }
 
 function plainText(tokens = []) {

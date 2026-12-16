@@ -14,7 +14,7 @@ import { parseExplainer, explainerSearchText } from "./explainers.js";
 import { initializeCategorySchema, categoryArtifactPredicate, uncategorizedArtifactClause, uncategorizedArtifactPredicate, validateCategoryHierarchy } from "./category-schema.js";
 import { assertNoSecrets, normalizeTokenScopes, securityConfig } from "./security.js";
 import { EVENT_TYPES, eventFromAudit, eventHistoryLimit, eventVisibleTo, matchesFilter, publish as publishEvent } from "./events.js";
-import { assertPublicWebhookUrl } from "./webhooks.js";
+import { assertPublicWebhookUrl, redactWebhookAuditMetadata } from "./webhooks.js";
 import { readArtifactDefaultsInDb, namedAutoShareTeamsInDb } from "./artifact-defaults.js";
 import {
   blobToVector,
@@ -40,6 +40,61 @@ export const ARTIFACT_ID_PATTERN = /^[a-z0-9-]{1,80}$/;
 
 export function isValidArtifactId(id) {
   return typeof id === "string" && ARTIFACT_ID_PATTERN.test(id) && !id.includes("..");
+}
+
+// An artifact id used as a directory name must be one path segment. New
+// ids always match ARTIFACT_ID_PATTERN; this weaker check keeps reading
+// stores whose ids came from a legacy index.json, while still refusing any
+// id that could leave artifacts/<id>/.
+function isSafeArtifactDirectoryName(id) {
+  return typeof id === "string" && id.length > 0 && id !== "." && id !== ".." &&
+    !/[\\/\0]/.test(id) && !/^[A-Za-z]:/.test(id);
+}
+
+function tryResolveVersionFilePath(store, relativePath, artifactId) {
+  try {
+    return resolveVersionFilePath(store, relativePath, artifactId);
+  } catch {
+    return null;
+  }
+}
+
+function invalidVersionPathError(artifactId) {
+  return Object.assign(new Error(`Invalid stored version path for artifact ${artifactId ?? "(unknown)"}`), {
+    code: "INVALID_VERSION_PATH",
+    statusCode: 500
+  });
+}
+
+// Resolves a stored version path (e.g. "artifacts/<id>/v1.md", or the
+// Windows form "artifacts\\<id>\\v1.md") to an absolute path, and refuses
+// any path that does not stay inside artifacts/<artifactId>/. Every read,
+// write, and delete of a version file goes through here, so a tampered
+// metadata row or restored bundle cannot reach other files in the store
+// (server.json, the database) or outside it.
+export function resolveVersionFilePath(store, relativePath, artifactId) {
+  const value = typeof relativePath === "string" ? relativePath : "";
+  const portable = value.replaceAll("\\", "/");
+  if (!portable || portable.startsWith("/") || /^[A-Za-z]:/.test(portable) || portable.includes("\0")) {
+    throw invalidVersionPathError(artifactId);
+  }
+  const parts = portable.split("/").filter((part) => part && part !== ".");
+  if (parts.length === 0 || parts.includes("..")) {
+    throw invalidVersionPathError(artifactId);
+  }
+  const artifactsRoot = path.resolve(store.artifactsDir || path.join(store.home, "artifacts"));
+  let root = artifactsRoot;
+  if (artifactId !== undefined) {
+    if (!isSafeArtifactDirectoryName(artifactId)) {
+      throw invalidVersionPathError(artifactId);
+    }
+    root = path.resolve(artifactsRoot, artifactId);
+  }
+  const absolute = path.resolve(store.home, ...parts);
+  if (!absolute.startsWith(`${root}${path.sep}`)) {
+    throw invalidVersionPathError(artifactId);
+  }
+  return absolute;
 }
 // Comments and review threads (roadmap section 5). Comment bodies are
 // Markdown, rendered through the same sanitized pipeline as artifact
@@ -902,7 +957,7 @@ export async function updateArtifact(store = createStore(), id, input = {}) {
       }
       const latest = artifact.versions.find((version) => version.version === artifact.latestVersion);
       if (input.skipNoop && latest) {
-        const latestContent = readFileSync(path.join(store.home, latest.path), "utf8");
+        const latestContent = readFileSync(resolveVersionFilePath(store, latest.path, artifact.id), "utf8");
         if (isNoopVersionUpdate(artifact, latest, latestContent, normalized)) {
           insertAuditRecord(db, {
             action: "update-noop",
@@ -1062,7 +1117,7 @@ export async function replaceArtifactVersion(store = createStore(), id, versionN
         // below throws and the transaction rolls back, a same-path
         // overwrite must be restored by hand rather than left mismatched
         // against the row that now (again) points at the old sha256/size.
-        const previousAbsolutePath = path.join(store.home, previousPath);
+        const previousAbsolutePath = resolveVersionFilePath(store, previousPath, artifact.id);
         previousBytes = existsSync(previousAbsolutePath) ? readFileSync(previousAbsolutePath) : null;
 
         replacement = writeVersionFile(store, artifact.id, targetVersion, {
@@ -1116,9 +1171,9 @@ export async function replaceArtifactVersion(store = createStore(), id, versionN
       // (unchanged) row stay consistent with each other.
       if (fileWritten && replacement) {
         if (previousPath !== replacement.path) {
-          removeVersionFile(store, replacement.path);
+          removeVersionFile(store, replacement.path, artifact.id);
         } else if (previousBytes !== null) {
-          writeFileSync(path.join(store.home, previousPath), previousBytes);
+          writeFileSync(resolveVersionFilePath(store, previousPath, artifact.id), previousBytes);
         }
       }
       throw error;
@@ -1128,7 +1183,7 @@ export async function replaceArtifactVersion(store = createStore(), id, versionN
     // so replacement landed at a new path) after the transaction has
     // committed successfully.
     if (previousPath !== replacement.path) {
-      removeVersionFile(store, previousPath);
+      removeVersionFile(store, previousPath, artifact.id);
     }
 
     return getArtifact(store, id, { version: targetVersion });
@@ -1181,7 +1236,7 @@ export async function deleteArtifactVersion(store = createStore(), id, versionNu
       );
 
       latest = artifact.versions.find((version) => version.version === artifact.latestVersion);
-      const latestContent = readFileSync(path.join(store.home, latest.path), "utf8");
+      const latestContent = readFileSync(resolveVersionFilePath(store, latest.path, artifact.id), "utf8");
       upsertSearchIndex(db, artifact, latest, latestContent);
 
       // The deleted version's embedding row (if any provider/model had it
@@ -1211,10 +1266,10 @@ export async function deleteArtifactVersion(store = createStore(), id, versionNu
     // successfully, so a later failure inside the transaction rolls back
     // the row without the file it still references having already been
     // deleted out from under it.
-    removeVersionFile(store, existing.path);
+    removeVersionFile(store, existing.path, artifact.id);
 
     if (latest) {
-      const latestContent = await readFile(path.join(store.home, latest.path), "utf8");
+      const latestContent = await readFile(resolveVersionFilePath(store, latest.path, artifact.id), "utf8");
       scheduleEmbeddingIndexing(store, artifact, latest, latestContent);
     }
 
@@ -1832,7 +1887,11 @@ export async function rebuildEmbeddingIndex(store = createStore(), options = {})
         skipped.push({ artifactId: artifact.id, reason: "latest version row missing" });
         continue;
       }
-      const absolutePath = path.join(store.home, latest.path);
+      const absolutePath = tryResolveVersionFilePath(store, latest.path, artifact.id);
+      if (!absolutePath) {
+        skipped.push({ artifactId: artifact.id, version: latest.version, reason: "invalid version path" });
+        continue;
+      }
       if (!existsSync(absolutePath)) {
         skipped.push({ artifactId: artifact.id, version: latest.version, reason: "version file missing" });
         continue;
@@ -1916,7 +1975,14 @@ export async function checkStoreIntegrity(store = createStore()) {
 
       for (const version of artifact.versions) {
         versionCount += 1;
-        const absolutePath = path.resolve(store.home, version.path);
+        const absolutePath = tryResolveVersionFilePath(store, version.path, artifact.id);
+        if (!absolutePath) {
+          dbInconsistencies.push({
+            artifactId: artifact.id,
+            issue: `version ${version.version} has an invalid path outside artifacts/<id>/`
+          });
+          continue;
+        }
         referencedPaths.add(absolutePath);
         if (!existsSync(absolutePath)) {
           missingFiles.push({
@@ -2256,7 +2322,7 @@ export async function getArtifact(store = createStore(), id, options = {}) {
       });
     }
 
-    const content = await readFile(path.join(store.home, version.path), "utf8");
+    const content = await readFile(resolveVersionFilePath(store, version.path, artifact.id), "utf8");
     insertAuditRecord(db, {
       action: "read",
       artifactId: id,
@@ -2725,6 +2791,11 @@ export async function listAuditEvents(store = createStore(), filters = {}) {
     const limit = clampInteger(filters.limit, 1, 500, 100);
     const visibleAudit = (row) => {
       const event = auditFromRow(row);
+      // Rows written before webhook URLs were redacted at write time still
+      // hold the full URL, which can carry the receiver's credential.
+      if (event.action.startsWith("webhook-")) {
+        event.metadata = redactWebhookAuditMetadata(event.metadata);
+      }
       // Global artifact audit is not a category membership surface. Keep
       // personal/team category identifiers private even for administrators.
       if (event.action.startsWith("category-")) {
@@ -2751,6 +2822,13 @@ export async function listAuditEvents(store = createStore(), filters = {}) {
       return event;
     };
     const bypassVisibility = !filters.access || isSingleUserMode(db);
+    // Store-wide rows (sign-ins, users, tokens, webhooks, settings) have no
+    // artifact. Only administrators may read them, matching GET /api/audit;
+    // other callers get history for artifacts they can read.
+    const globalRowsAllowed = typeof filters.includeStoreEvents === "boolean"
+      ? filters.includeStoreEvents
+      : (!filters.access || filters.access.role === "admin");
+    const globalRowsSql = globalRowsAllowed ? "" : "audit_log.artifact_id IS NOT NULL AND audit_log.artifact_id <> ''";
     const baseVisibility = bypassVisibility ? { sql: "", params: [] } : visibilityClause("a.", filters.access);
     const allowMissing = accessModeInDb(db) !== "private" || filters.access?.role === "admin";
     const auditVisibility = allowMissing ? `(a.id IS NULL OR ${baseVisibility.sql})` : baseVisibility.sql;
@@ -2766,7 +2844,7 @@ export async function listAuditEvents(store = createStore(), filters = {}) {
     }
 
     if (filters.artifactId) {
-      const clauses = ["audit_log.artifact_id = ?", ...actionClauses];
+      const clauses = ["audit_log.artifact_id = ?", ...actionClauses, ...(globalRowsSql ? [globalRowsSql] : [])];
       return db.prepare(`
         SELECT audit_log.id, audit_log.created_at, audit_log.action, audit_log.artifact_id, audit_log.version,
                audit_log.source_agent, audit_log.actor, audit_log.surface, audit_log.metadata_json
@@ -2780,6 +2858,9 @@ export async function listAuditEvents(store = createStore(), filters = {}) {
     }
 
     const whereParts = [...actionClauses];
+    if (globalRowsSql) {
+      whereParts.push(globalRowsSql);
+    }
     if (!bypassVisibility) {
       whereParts.push(auditVisibility);
     }
@@ -2915,7 +2996,7 @@ export async function createWebhook(store = createStore(), input = {}) {
         action: "webhook-create",
         artifactId: "",
         audit: input.audit,
-        metadata: { webhookId: record.id, url: record.url }
+        metadata: redactWebhookAuditMetadata({ webhookId: record.id, url: record.url })
       });
     });
     return { ...webhookFromRow(findWebhookRowById(db, record.id)), secret };
@@ -2964,7 +3045,7 @@ export async function deleteWebhook(store = createStore(), id, options = {}) {
         action: "webhook-delete",
         artifactId: "",
         audit: options.audit,
-        metadata: { webhookId: id, url: row.url }
+        metadata: redactWebhookAuditMetadata({ webhookId: id, url: row.url })
       });
       removed = webhookFromRow(row);
     });
@@ -3202,7 +3283,7 @@ export async function insertWebhookFailureAudit(store = createStore(), webhook, 
         action: "webhook-deliver-failed",
         artifactId: event?.artifactId || "",
         audit: { surface: "webhook" },
-        metadata: { webhookId: webhook.id, url: webhook.url, eventType: event?.type, error: result?.error }
+        metadata: redactWebhookAuditMetadata({ webhookId: webhook.id, url: webhook.url, eventType: event?.type, error: result?.error })
       });
     });
   } finally {
@@ -3251,6 +3332,25 @@ export async function createUser(store = createStore(), input = {}) {
       throw Object.assign(new Error(`User already exists: ${normalizeEmail(input.email)}`), { statusCode: 409, code: "USER_EXISTS" });
     }
     throw error;
+  } finally {
+    db.close();
+  }
+}
+
+// Creates the first administrator only when the store has no users. The
+// count and the insert run in one write transaction (SQLite BEGIN IMMEDIATE,
+// or the PostgreSQL store lock), so two first-setup requests, even from
+// separate server processes, cannot both create an administrator. Returns
+// null when a user already exists.
+export async function createFirstAdminUser(store = createStore(), input = {}) {
+  const db = openDatabase(store);
+  try {
+    return transaction(db, () => {
+      if (db.prepare("SELECT COUNT(*) AS count FROM users").get().count > 0) {
+        return null;
+      }
+      return insertUser(db, { ...input, role: "admin", passwordResetRequired: false });
+    });
   } finally {
     db.close();
   }
@@ -3416,11 +3516,24 @@ export async function changeUserPassword(store = createStore(), userId, input = 
       throw Object.assign(new Error("Current password is incorrect"), { statusCode: 400, code: "CURRENT_PASSWORD_INVALID" });
     }
     const now = new Date().toISOString();
-    db.prepare(`
-      UPDATE users
-      SET password_hash = ?, password_reset_required = ?, updated_at = ?
-      WHERE id = ?
-    `).run(hashPassword(password), input.passwordResetRequired ? 1 : 0, now, userId);
+    transaction(db, () => {
+      db.prepare(`
+        UPDATE users
+        SET password_hash = ?, password_reset_required = ?, updated_at = ?
+        WHERE id = ?
+      `).run(hashPassword(password), input.passwordResetRequired ? 1 : 0, now, userId);
+      // Sign out every other browser session of this user, so a session
+      // taken over before the change stops working. keepSessionId is the
+      // session that made the change; without it, all sessions end.
+      // Personal API tokens are left alone: they are separate, named
+      // credentials for agents, and the user revokes them explicitly.
+      if (input.keepSessionId) {
+        db.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id <> ?")
+          .run(now, userId, String(input.keepSessionId));
+      } else {
+        db.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(now, userId);
+      }
+    });
     return userFromRow(db.prepare(`
       SELECT id, email, name, role, active, password_reset_required, created_at, updated_at
       FROM users
@@ -3439,7 +3552,10 @@ export async function verifyUserPassword(store = createStore(), email, password)
       FROM users
       WHERE email = ?
     `).get(normalizeEmail(email));
-    if (!row || !row.active || !verifyPassword(password, row.password_hash)) {
+    // Always run one scrypt verification, so the response time does not
+    // reveal whether the email belongs to an account.
+    const passwordMatches = verifyPassword(password, row?.password_hash || dummyPasswordHash());
+    if (!row || !row.active || !passwordMatches) {
       return null;
     }
     return userFromRow(row);
@@ -3874,7 +3990,7 @@ async function readArtifactVersion(store, artifact, versionNumber, options = {})
 
   return {
     version,
-    content: await readFile(path.join(store.home, version.path), "utf8")
+    content: await readFile(resolveVersionFilePath(store, version.path, artifact.id), "utf8")
   };
 }
 
@@ -3938,6 +4054,58 @@ export function normalizeFormat(value = "text") {
 
 export function contentTypeForFormat(format) {
   return FORMAT_TO_CONTENT_TYPE[normalizeFormat(format)];
+}
+
+// Content types a browser may execute or parse as markup when a version is
+// served raw. Each is only accepted for the format it belongs to.
+const ACTIVE_CONTENT_TYPES_BY_FORMAT = {
+  html: new Set(["text/html", "application/xhtml+xml"]),
+  svg: new Set(["image/svg+xml"])
+};
+const MEDIA_TYPE_PATTERN = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
+
+function isActiveContentTypeEssence(essence) {
+  return essence === "text/html" ||
+    essence === "application/xhtml+xml" ||
+    essence === "image/svg+xml" ||
+    essence === "text/xml" ||
+    essence === "application/xml" ||
+    essence === "text/xsl" ||
+    essence.endsWith("+xml") ||
+    essence.includes("javascript") ||
+    essence.includes("ecmascript") ||
+    essence === "text/jscript" ||
+    essence === "application/wasm" ||
+    essence.startsWith("multipart/");
+}
+
+// Returns the content type to store and serve for a version. A caller may
+// describe the content more precisely (for example "text/x-python" for a
+// code snippet), but may not declare an active type such as HTML, SVG, XML,
+// or JavaScript that contradicts the format: the raw route serves the stored
+// type, so a Markdown version must never be served as text/html. Malformed
+// values fall back to the format's default type.
+export function safeContentTypeForFormat(contentType, format) {
+  let fallback;
+  let normalizedFormat;
+  try {
+    normalizedFormat = normalizeFormat(format);
+    fallback = contentTypeForFormat(normalizedFormat);
+  } catch {
+    fallback = "text/plain; charset=utf-8";
+  }
+  const value = typeof contentType === "string" ? contentType.trim() : "";
+  if (!value || value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)) {
+    return fallback;
+  }
+  const essence = value.toLowerCase().split(";")[0].trim();
+  if (!MEDIA_TYPE_PATTERN.test(essence)) {
+    return fallback;
+  }
+  if (isActiveContentTypeEssence(essence) && !ACTIVE_CONTENT_TYPES_BY_FORMAT[normalizedFormat]?.has(essence)) {
+    return fallback;
+  }
+  return value;
 }
 
 export function extensionForFormat(format) {
@@ -4725,7 +4893,11 @@ function rebuildSearchIndexInDb(db, store) {
       skipped.push({ artifactId: artifact.id, reason: "latest version row missing" });
       continue;
     }
-    const absolutePath = path.join(store.home, latest.path);
+    const absolutePath = tryResolveVersionFilePath(store, latest.path, artifact.id);
+    if (!absolutePath) {
+      skipped.push({ artifactId: artifact.id, version: latest.version, reason: "invalid version path" });
+      continue;
+    }
     if (!existsSync(absolutePath)) {
       skipped.push({ artifactId: artifact.id, version: latest.version, reason: "version file missing" });
       continue;
@@ -5034,7 +5206,7 @@ function insertVersionRecord(db, artifactId, version) {
     version.version,
     version.createdAt || version.created_at,
     normalizeFormat(version.format),
-    version.contentType || version.content_type || contentTypeForFormat(version.format),
+    safeContentTypeForFormat(version.contentType || version.content_type, version.format),
     version.path,
     version.sizeBytes || version.size_bytes || 0,
     version.sha256,
@@ -5284,7 +5456,7 @@ function versionFromRow(row) {
     version: row.version,
     createdAt: row.created_at,
     format: row.format,
-    contentType: row.content_type,
+    contentType: safeContentTypeForFormat(row.content_type, row.format),
     path: row.path,
     sizeBytes: row.size_bytes,
     sha256: row.sha256,
@@ -5341,12 +5513,13 @@ function writeVersionFile(store, id, versionNumber, input, createdAt) {
     });
   }
 
-  const artifactDir = path.join(store.artifactsDir, id);
-  mkdirSync(artifactDir, { recursive: true });
-
+  if (!isSafeArtifactDirectoryName(id) || !Number.isSafeInteger(versionNumber) || versionNumber < 1) {
+    throw invalidVersionPathError(id);
+  }
   const format = normalizeFormat(input.format);
   const relativePath = path.join("artifacts", id, `v${versionNumber}.${extensionForFormat(format)}`);
-  const absolutePath = path.join(store.home, relativePath);
+  const absolutePath = resolveVersionFilePath(store, relativePath, id);
+  mkdirSync(path.dirname(absolutePath), { recursive: true });
   const tempPath = `${absolutePath}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync(tempPath, input.content, "utf8");
   renameSync(tempPath, absolutePath);
@@ -5355,7 +5528,7 @@ function writeVersionFile(store, id, versionNumber, input, createdAt) {
     version: versionNumber,
     createdAt,
     format,
-    contentType: input.contentType || contentTypeForFormat(format),
+    contentType: safeContentTypeForFormat(input.contentType, format),
     path: relativePath,
     sizeBytes: contentBuffer.byteLength,
     sha256: createHash("sha256").update(contentBuffer).digest("hex"),
@@ -5364,8 +5537,8 @@ function writeVersionFile(store, id, versionNumber, input, createdAt) {
   };
 }
 
-function removeVersionFile(store, relativePath) {
-  const absolutePath = path.join(store.home, relativePath);
+function removeVersionFile(store, relativePath, artifactId) {
+  const absolutePath = resolveVersionFilePath(store, relativePath, artifactId);
   if (existsSync(absolutePath)) {
     rmSync(absolutePath, { force: true });
   }
@@ -5377,7 +5550,7 @@ function isNoopVersionUpdate(artifact, latest, latestContent, normalized) {
   const nextArtifactType = normalized.artifactType || artifact.artifactType;
   const nextSchemaVersion = normalized.schemaVersion || artifact.schemaVersion;
   const nextTags = normalized.tags.length > 0 ? normalized.tags : artifact.tags;
-  const nextContentType = normalized.contentType || contentTypeForFormat(normalized.format);
+  const nextContentType = safeContentTypeForFormat(normalized.contentType, normalized.format);
 
   return nextTitle === artifact.title &&
     nextSourceAgent === artifact.sourceAgent &&
@@ -5868,6 +6041,15 @@ function hashPassword(password) {
   const salt = randomBytes(16).toString("base64url");
   const hash = scryptSync(String(password), salt, 64).toString("base64url");
   return `scrypt:${salt}:${hash}`;
+}
+
+let cachedDummyPasswordHash = "";
+
+function dummyPasswordHash() {
+  if (!cachedDummyPasswordHash) {
+    cachedDummyPasswordHash = hashPassword(randomBytes(24).toString("base64url"));
+  }
+  return cachedDummyPasswordHash;
 }
 
 function verifyPassword(password, stored) {

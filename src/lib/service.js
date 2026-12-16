@@ -1,7 +1,8 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir, platform as osPlatform } from "node:os";
 import path from "node:path";
+import { writeConfigFileAtomic } from "./installer.js";
 
 const DEFAULT_LABEL = "com.artifacty.server";
 const DEFAULT_TASK_NAME = "ArtifactyServer";
@@ -24,8 +25,10 @@ export async function serviceCommand(action, options = {}) {
     const existing = await readFile(definition.path, "utf8").catch(() => "");
     const changed = existing !== definition.content;
     if (!options.dryRun) {
-      await mkdir(path.dirname(definition.path), { recursive: true });
-      await writeFile(definition.path, definition.content, "utf8");
+      // The definition can hold the API token, so it is written atomically
+      // and readable only by the owner (mode 0600), and an existing file is
+      // replaced rather than rewritten in place with its old mode.
+      await writeConfigFileAtomic(definition.path, definition.content, { private: true });
     }
     return {
       action,
@@ -42,6 +45,9 @@ export async function serviceCommand(action, options = {}) {
     const existed = existsSync(definition.path);
     if (!options.dryRun) {
       await rm(definition.path, { force: true });
+      if (definition.platform === "windows") {
+        await rm(windowsEnvFilePath(definition.path), { force: true });
+      }
     }
     return {
       action,
@@ -118,11 +124,31 @@ WantedBy=default.target
 `;
 }
 
+// The scheduled task must not pass the API token on the command line: any
+// local user can read process arguments. When a token is set, the script
+// writes it to an environment file next to itself, readable only by the
+// current user, and the task starts Node with --env-file.
 export function createWindowsTaskScript(options = {}) {
   const config = serviceConfig(options);
-  const argumentsLine = serverArgs(config, { includeApiTokenArg: true })
+  const envFile = config.apiToken ? windowsEnvFilePath(servicePath("windows", options)) : "";
+  if (config.apiToken && (!/^[\x21-\x7e]+$/.test(config.apiToken) || /['"#\\]/.test(config.apiToken))) {
+    throw new Error("The API token for a Windows service must be printable ASCII without quotes, '#', or backslashes.");
+  }
+  const argumentsLine = [...(envFile ? [`--env-file=${envFile}`] : []), ...serverArgs(config)]
     .map(quoteWindowsArg)
     .join(" ");
+  const envFileSetup = envFile ? `
+$envFile = ${powershellString(envFile)}
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envFile) | Out-Null
+if (Test-Path -LiteralPath $envFile) { Remove-Item -LiteralPath $envFile -Force }
+New-Item -ItemType File -Path $envFile | Out-Null
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$acl = New-Object System.Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', 'Allow')))
+Set-Acl -LiteralPath $envFile -AclObject $acl
+Set-Content -LiteralPath $envFile -Value ${powershellString(`ARTIFACTY_API_TOKEN="${config.apiToken}"`)} -Encoding ascii
+` : "";
 
   return `$ErrorActionPreference = 'Stop'
 
@@ -130,7 +156,7 @@ $taskName = ${powershellString(config.taskName)}
 $node = ${powershellString(config.nodePath)}
 $arguments = ${powershellString(argumentsLine)}
 $description = 'Artifacty local artifact server'
-
+${envFileSetup}
 $action = New-ScheduledTaskAction -Execute $node -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -237,7 +263,11 @@ function serviceConfig(options = {}) {
   };
 }
 
-function serverArgs(config, options = {}) {
+function windowsEnvFilePath(scriptPath) {
+  return path.join(path.dirname(scriptPath), "artifacty-server.env");
+}
+
+function serverArgs(config) {
   const args = [
     config.serverPath,
     "--host",
@@ -256,9 +286,6 @@ function serverArgs(config, options = {}) {
   }
   if (config.mcpHttp) {
     args.push("--mcp-http");
-  }
-  if (options.includeApiTokenArg && config.apiToken) {
-    args.push("--api-token", config.apiToken);
   }
   return args;
 }

@@ -5,8 +5,11 @@ import {
   countUsers,
   createStore,
   exportFullStoreTables,
+  extensionForFormat,
   importFullStoreTables,
+  isValidArtifactId,
   loadIndex,
+  resolveVersionFilePath,
   openDatabase,
   STORE_VERSION,
   writeIndex
@@ -67,7 +70,7 @@ export async function buildStoreBackup(store = createStore(), { scope = "artifac
       versions.push({
         ...version,
         path: normalizeBackupRelativePath(version.path),
-        content: await readFile(path.join(store.home, version.path), "utf8")
+        content: await readFile(resolveVersionFilePath(store, version.path, artifact.id), "utf8")
       });
     }
     artifacts.push({ ...artifact, versions });
@@ -130,6 +133,12 @@ export async function importStoreBundle(store = createStore(), bundle, { confirm
       code: "INVALID_BACKUP"
     });
   }
+
+  // Validate every artifact id and version before anything is written or
+  // deleted. Version file paths are never taken from the bundle: each one is
+  // derived as artifacts/<id>/v<n>.<ext>, so a crafted bundle cannot write
+  // over server.json, the database, or files outside the store.
+  const plannedArtifacts = planBundleArtifacts(bundle.artifacts);
 
   // Bundles written before bundleVersion 2 (roadmap section 13) have no
   // `scope` field; they were always artifacts-only.
@@ -196,14 +205,13 @@ export async function importStoreBundle(store = createStore(), bundle, { confirm
     artifacts: []
   };
 
-  for (const artifact of bundle.artifacts) {
+  for (const { artifact, versions: plannedVersions } of plannedArtifacts) {
     const versions = [];
-    for (const version of artifact.versions || []) {
+    for (const { version, relativePath, content } of plannedVersions) {
       const cleanVersion = { ...version };
       delete cleanVersion.content;
-      cleanVersion.path = normalizeBackupRelativePath(cleanVersion.path);
-      const content = version.content || "";
-      const absolutePath = backupVersionPath(store, cleanVersion.path);
+      cleanVersion.path = relativePath;
+      const absolutePath = resolveVersionFilePath(store, relativePath, artifact.id);
       await mkdir(path.dirname(absolutePath), { recursive: true });
       await writeFile(absolutePath, content, "utf8");
       versions.push(cleanVersion);
@@ -315,6 +323,77 @@ function assertValidFullBackupTables(full) {
 export function defaultBackupPath(store = createStore()) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   return path.join(store.home, "backups", `artifacty-${stamp}.json`);
+}
+
+function invalidBackupArtifact(message) {
+  return Object.assign(new Error(`Invalid Artifacty backup: ${message}`), {
+    statusCode: 400,
+    code: "INVALID_BACKUP"
+  });
+}
+
+// Checks the artifact list of a bundle and derives each version's file
+// path. Throws before the caller changes the store.
+function planBundleArtifacts(artifacts) {
+  const seenIds = new Set();
+  const planned = [];
+  for (const artifact of artifacts) {
+    if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)) {
+      throw invalidBackupArtifact("artifact entries must be objects");
+    }
+    if (!isValidArtifactId(artifact.id)) {
+      throw Object.assign(invalidBackupArtifact(`invalid artifact id ${JSON.stringify(String(artifact.id)).slice(0, 100)}`), {
+        code: "INVALID_BACKUP_ARTIFACT_ID"
+      });
+    }
+    if (seenIds.has(artifact.id)) {
+      throw invalidBackupArtifact(`duplicate artifact id ${artifact.id}`);
+    }
+    seenIds.add(artifact.id);
+    if (artifact.versions !== undefined && !Array.isArray(artifact.versions)) {
+      throw invalidBackupArtifact(`versions of ${artifact.id} must be an array`);
+    }
+    const seenVersions = new Set();
+    const versions = [];
+    for (const version of artifact.versions || []) {
+      const number = version?.version;
+      if (!Number.isSafeInteger(number) || number < 1 || seenVersions.has(number)) {
+        throw invalidBackupArtifact(`invalid or duplicate version number in ${artifact.id}`);
+      }
+      seenVersions.add(number);
+      if (version.content !== undefined && version.content !== null && typeof version.content !== "string") {
+        throw invalidBackupArtifact(`content of ${artifact.id}@${number} must be a string`);
+      }
+      let extension;
+      try {
+        extension = extensionForFormat(version.format);
+      } catch {
+        extension = undefined;
+      }
+      if (!extension) {
+        throw invalidBackupArtifact(`unsupported format in ${artifact.id}@${number}`);
+      }
+      // A recorded path must name this artifact's own version file (either
+      // separator style). It is only checked, never used: the file is
+      // written to the derived path below.
+      if (version.path !== undefined && version.path !== null && version.path !== "") {
+        const recorded = normalizeBackupRelativePath(version.path);
+        if (recorded !== `artifacts/${artifact.id}/v${number}.${recorded.split(".").pop()}` || !/\.[a-z0-9]{1,16}$/.test(recorded)) {
+          throw Object.assign(new Error(`Invalid Artifacty backup version path: ${version.path}`), {
+            statusCode: 400,
+            code: "INVALID_BACKUP_PATH"
+          });
+        }
+      }
+      versions.push({
+        version,
+        relativePath: `artifacts/${artifact.id}/v${number}.${extension}`,
+        content: version.content || ""
+      });
+    }
+    planned.push({ artifact, versions });
+  }
+  return planned;
 }
 
 function backupVersionPath(store, relativePath) {

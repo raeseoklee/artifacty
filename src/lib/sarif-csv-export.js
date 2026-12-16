@@ -30,8 +30,18 @@ export function serializeCsvRow(row) {
   return row.map(escapeCsvField).join(",");
 }
 
-function escapeCsvField(value) {
-  const text = String(value ?? "");
+// Spreadsheet apps treat a cell that starts with =, +, -, @, TAB, or CR as a
+// formula (CSV injection). Such cells get a leading apostrophe, which
+// spreadsheets show as plain text. Plain numbers such as -1.5 or +3e2 are
+// not formulas and are kept as written.
+const CSV_FORMULA_START = /^[=+\-@\t\r]/;
+const CSV_PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+export function escapeCsvField(value) {
+  let text = String(value ?? "");
+  if (CSV_FORMULA_START.test(text) && !CSV_PLAIN_NUMBER.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\n\r]/.test(text)) {
     return `"${text.replaceAll("\"", "\"\"")}"`;
   }

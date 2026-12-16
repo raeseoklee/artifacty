@@ -1,7 +1,7 @@
 [English](../network-sharing.md) | 한국어
 
 <!-- 번역 기준: 9e73a9f -->
-<!-- 문장·의미 대조: 2026-10-20, 영문 동시 개정본 기준 -->
+<!-- 문장·의미 대조: 2026-12-16, 영문 동시 개정본 기준 -->
 
 # 네트워크 공유
 
@@ -20,9 +20,13 @@
 없습니다. 비공개 모드에서는 별도의 비공개 모드 공유 허용 설정도 켜야 합니다.
 이 옵션도 IP 대역과 함께 저장하며, 같은 확정·되돌리기 절차를 따릅니다.
 
-Artifacty는 직접 연결된 상대의 IP 주소로 접근을 판단하며 전달 헤더는 무시합니다.
-리버스 프록시를 거치면 프록시의 IP 주소를 검사합니다. 클라이언트 IP 제한이
-필요하면 프록시에서 적용하세요.
+Artifacty는 기본적으로 직접 연결된 상대의 IP 주소로 접근을 판단하며 전달 IP
+헤더는 무시합니다. 리버스 프록시를 거치면 프록시의 IP 주소를 검사합니다.
+`ARTIFACTY_TRUSTED_PROXIES`에 프록시가 있으면 `X-Forwarded-For`에서 읽은
+클라이언트 주소로 판단합니다. 자세한 내용은
+[리버스 프록시와 감사 접속 주소](#리버스-프록시와-감사-접속-주소)를 참고하세요.
+`Forwarded` 헤더는 어떤 경우에도 읽지 않습니다. 신뢰 프록시 목록을 설정하지 않았다면
+클라이언트 IP 제한은 프록시에서 적용하세요.
 
 Artifacty는 아티팩트를 로컬에 저장합니다. 기본적으로 서버는 한 컴퓨터에서 사용하도록 `127.0.0.1`에 바인딩합니다. 짧은 공유 세션에서는 로컬 외부 주소에 바인딩할 수 있습니다. 이 경우 다른 컴퓨터에서도 서버에 접근할 수 있습니다.
 
@@ -45,7 +49,8 @@ artifacty serve --host 192.168.1.20 --share-mode lan --generate-token
 ```bash
 ARTIFACTY_BOOTSTRAP_TOKEN="$(artifacty token --raw)"
 artifacty serve --host 10.0.0.50 --share-mode team --api-token "$ARTIFACTY_BOOTSTRAP_TOKEN" --mcp-http --foreground
-# Open /login to create the first admin, then /account to issue a personal token.
+# Open /login, enter the bootstrap token, and create the first admin.
+# Then open /account to issue a personal token.
 artifacty install all --mcp-url http://10.0.0.50:8787/mcp --api-token "$ARTIFACTY_PERSONAL_TOKEN"
 ```
 
@@ -55,25 +60,79 @@ artifacty install all --mcp-url http://10.0.0.50:8787/mcp --api-token "$ARTIFACT
 artifacty serve --host 0.0.0.0 --share-mode lan --generate-token
 ```
 
+### API 토큰을 설정한 서버의 첫 관리자
+
+`ARTIFACTY_API_TOKEN`을 설정했고 저장소에 사용자 계정이 없으면 API 토큰이 유일한 인증 수단입니다. 이때 첫 관리자를 만들기 전까지 다음 규칙을 적용합니다.
+
+- `/login`의 첫 관리자 생성 폼에 **API token** 입력란이 나타납니다. 새 관리자의 이메일, 이름, 비밀번호와 함께 서버 API 토큰을 입력하세요. 토큰이 맞지 않으면 계정을 만들지 않고 상태 코드 `401`과 함께 폼을 다시 표시합니다. 올바른 토큰으로 `/login?token=<token>`을 열면 입력란이 미리 채워집니다. URL에 넣은 토큰은 브라우저 기록에 남을 수 있으므로 직접 입력하는 것이 좋습니다.
+- 브라우저 페이지, 원본 콘텐츠, 렌더러 프레임에도 API 토큰이 필요합니다. `?token=...` 또는 토큰 헤더로 보내세요. 토큰이 없으면 브라우저 페이지는 `/login`으로 이동하고, 원본 콘텐츠는 `AUTH_REQUIRED`와 함께 `401`을 반환합니다.
+- 올바른 `?token=`으로 페이지를 열면 응답이 `artifacty_read` 쿠키를 설정합니다. 그래서 토큰이 붙지 않은 링크를 따라가도 계속 탐색할 수 있습니다. 쿠키 값은 토큰 자체가 아니라 API 토큰에서 만든 값입니다. 쿠키는 `HttpOnly`, `SameSite=Lax`이며 7일 동안 유지되고, HTTPS 요청에서는 `Secure`로 표시합니다. 이 쿠키로는 브라우저 페이지, 원본 콘텐츠, 프레임만 열 수 있으며 API, MCP, 쓰기 권한은 얻지 못합니다. `ARTIFACTY_API_TOKEN`을 바꾸면 쿠키는 더 이상 유효하지 않습니다. 토큰 URL로 둘러보기보다는 첫 관리자를 만들고 로그인하는 것이 좋습니다.
+- `/login`, `/logout`, `/health`, `/openapi.json`, `/docs/api`는 토큰 없이 열 수 있습니다. API 경로, `/mcp`, 내보내기 경로는 각자의 토큰 검사를 그대로 적용합니다.
+
+API 토큰이 없는 기본 루프백 설정은 달라지지 않습니다. `/login`을 처음 연 사람이 관리자를 만듭니다. 첫 관리자가 생기면 위 규칙은 더 이상 적용하지 않으며, 브라우저 접근은 일반 로그인과 접근 모드 규칙을 따릅니다.
+
+![API 토큰이 설정된 서버의 영문 첫 관리자 생성 폼. 이메일, 이름, 비밀번호 입력란 위에 API token 입력란이 있습니다.](../assets/screenshots/first-admin-setup-token.png)
+
+이 화면은 `ARTIFACTY_API_TOKEN`으로 보호하는 새 저장소의 `/login`입니다. **API token** 입력란은 이 상태에서만 나타납니다.
+
 ## 필수 보호 조치
 
 로컬 외부 주소에 바인딩하기 전에 `ARTIFACTY_SHARE_MODE=lan|team`과 API 토큰을 모두 설정하세요. Artifacty는 이 설정이 없으면 시작하지 않습니다.
 
-생성된 토큰은 HTTP API 경로와 브라우저 쓰기 폼을 보호합니다. 스크립트에는 `x-artifacty-token` 또는 `Authorization: Bearer <token>` 헤더를 사용하세요. 로컬 포그라운드 세션에서는 `?token=...` URL을 사용할 수 있습니다. 이 URL은 브라우저 기록, 셸 기록, 리버스 프록시 로그, 리퍼러에 토큰을 노출할 수 있습니다.
+생성된 토큰은 HTTP API 경로와 브라우저 쓰기 폼을 보호합니다. 첫 관리자를 만들기 전에는 [API 토큰을 설정한 서버의 첫 관리자](#api-토큰을-설정한-서버의-첫-관리자)에서 설명한 대로 브라우저 페이지도 보호합니다. 스크립트에는 `x-artifacty-token` 또는 `Authorization: Bearer <token>` 헤더를 사용하세요. 로컬 포그라운드 세션에서는 `?token=...` URL을 사용할 수 있습니다. 이 URL은 브라우저 기록, 셸 기록, 리버스 프록시 로그, 리퍼러에 토큰을 노출할 수 있습니다.
 
 Artifacty는 TLS 연결을 직접 처리하지 않습니다. 인터넷에 직접 노출하지 마세요. 공유 인스턴스가 신뢰할 수 없는 네트워크를 거쳐야 한다면 TLS 리버스 프록시 뒤에 배치하거나 사설 VPN을 사용하세요.
 
 루프백 외부 주소에 바인딩하면 시작 출력에 다른 컴퓨터가 서버에 접근할 수 있다는 경고가 표시됩니다. 이 경고에는 Artifacty가 TLS를 제공하지 않는다는 내용도 포함됩니다. 백그라운드 `serve`는 경고를 JSON으로 반환합니다. 포그라운드 `serve`와 `src/server.js`는 stderr에도 경고를 출력합니다.
 
+## 허용 호스트 이름
+
+Artifacty는 모든 HTTP 요청을 처리하기 전에 `Host` 헤더를 검사합니다. 이 검사는 DNS 리바인딩으로부터 로컬 서버를 보호합니다. DNS 리바인딩은 웹 페이지가 자기 도메인 이름을 이용해 `127.0.0.1`이나 LAN의 서버에 접근하는 공격입니다. 기본적으로 다음 호스트 이름을 허용합니다.
+
+- `127.0.0.1`, `192.168.1.20`, `[::1]` 같은 모든 IP 주소
+- `localhost`와 `.localhost`로 끝나는 이름
+- 바인딩 호스트가 이름이면 그 이름
+- `ARTIFACTY_URL`의 호스트
+- 서버가 루프백 이외의 주소에서 수신하면 컴퓨터의 호스트 이름과 그 이름에 `.local`을 붙인 이름
+
+`Host` 헤더가 없는 요청은 허용합니다. 이름을 비교할 때 포트는 보지 않습니다. 그 밖의 이름은 `/health`를 포함한 모든 경로에서 상태 코드 `403`과 `code: "HOST_NOT_ALLOWED"`로 거부합니다.
+
+다른 이름을 허용하려면 `ARTIFACTY_ALLOWED_HOSTS`에 이름을 쉼표나 공백으로 구분해 설정하세요.
+
+```bash
+ARTIFACTY_ALLOWED_HOSTS="artifacty.lan,.corp.example" artifacty serve --host 192.168.1.20 --share-mode lan --generate-token
+```
+
+- `artifacty.lan`처럼 일반 항목은 해당 이름만 허용합니다.
+- `.corp.example`처럼 점으로 시작하는 항목은 `corp.example`과 그 모든 하위 도메인을 허용합니다.
+- `*`는 검사를 끕니다. 리버스 프록시 같은 다른 구성 요소가 예상하지 못한 호스트 이름을 이미 거부하는 경우에만 사용하세요.
+
+클라이언트가 `artifacty.lan` 같은 LAN DNS 이름, `.ts.net` 아래의 Tailscale 이름, `/etc/hosts`에 등록한 이름으로 서버에 접속한다면 이 변수를 설정하세요. 이런 이름은 기본적으로 허용하지 않습니다.
+
+리버스 프록시 뒤에서는 Artifacty가 받는 `Host` 헤더가 허용된 이름이어야 합니다. 다음 중 한 가지 방법을 사용하세요.
+
+- 프록시가 공개 `Host` 헤더를 그대로 전달하도록 설정하고(nginx에서는 `proxy_set_header Host $host;`), `ARTIFACTY_URL`을 공개 주소로 설정합니다. 그러면 그 호스트를 자동으로 허용합니다.
+- 프록시가 `artifacty-backend` 같은 업스트림 이름을 보낸다면 그 이름을 `ARTIFACTY_ALLOWED_HOSTS`에 추가하거나 `ARTIFACTY_URL`의 호스트로 사용합니다.
+
+그렇지 않으면 프록시를 거친 모든 요청이 `HOST_NOT_ALLOWED`로 실패합니다. `ARTIFACTY_TRUSTED_PROXIES`에 있는 상대가 보낸 요청이면 `X-Forwarded-Host`의 모든 이름도 검사합니다.
+
 ## 브라우저 쓰기 동작
 
-원격 브라우저는 현재 접근 모드와 아티팩트 권한에서 허용하는 페이지를 읽을 수 있습니다. 브라우저 폼을 제출하려면 요청의 Origin이 Artifacty 호스트와 일치해야 합니다. 예를 들어 `Origin: http://10.0.0.50:8787`은 `Host: 10.0.0.50:8787`과 일치합니다. 데이터를 변경하는 경로는 CSRF 위험을 줄이기 위해 다른 출처의 브라우저 요청을 거부합니다. 스크립트와 에이전트에서 데이터를 변경할 때는 토큰 헤더를 명시한 API 또는 MCP 요청을 사용하세요.
+원격 브라우저는 현재 접근 모드와 아티팩트 권한에서 허용하는 페이지를 읽을 수 있습니다. 브라우저 폼을 제출하려면 요청의 Origin이 이 서버의 출처와 정확히 일치해야 합니다. 즉 스킴, 호스트, 포트가 모두 같아야 합니다. 허용하는 출처는 다음과 같습니다.
 
-Origin 검사를 활성 상태로 유지하세요. 중앙 대시보드의 Origin이 서버와 일치하면 쓰기 요청이 성공해야 합니다. 다른 웹사이트의 쓰기 요청은 `NON_LOCAL_ORIGIN` 오류로 실패해야 합니다.
+- 요청의 스킴과 `Host` 헤더. 예를 들어 `Origin: http://10.0.0.50:8787`은 `Host: 10.0.0.50:8787`과 일치합니다.
+- `ARTIFACTY_URL`의 출처
+- `ARTIFACTY_TRUSTED_PROXIES`에 있는 상대가 보낸 요청이면 첫 번째 `X-Forwarded-Proto` 값과 첫 번째 `X-Forwarded-Host` 값으로 만든 출처. 헤더가 없으면 연결의 스킴이나 `Host` 헤더를 대신 사용합니다.
+
+같은 컴퓨터라도 `http://localhost:3000`처럼 포트가 다른 페이지는 다른 출처이므로 쓰기 요청을 보낼 수 없습니다. 데이터를 변경하는 경로는 CSRF 위험을 줄이기 위해 이런 요청을 `403`과 `NON_LOCAL_ORIGIN`으로 거부합니다. `Origin` 헤더가 없는 요청은 허용합니다. 다만 브라우저가 `Sec-Fetch-Site`로 cross-site 또는 same-site 요청임을 알리면 거부합니다. 스크립트와 에이전트는 보통 `Origin` 헤더를 보내지 않습니다. 이런 클라이언트에서 데이터를 변경할 때는 토큰 헤더를 명시한 API 또는 MCP 요청을 사용하세요.
+
+Origin 검사를 활성 상태로 유지하세요. 중앙 대시보드의 Origin이 서버와 일치하면 쓰기 요청이 성공해야 합니다. 다른 웹사이트나 다른 로컬 포트의 쓰기 요청은 `NON_LOCAL_ORIGIN` 오류로 실패해야 합니다.
 
 ## 렌더러 운영 지침
 
 아티팩트 콘텐츠를 신뢰할 수 없는 입력으로 취급하세요. Artifacty는 샌드박스와 CSP로 HTML, SVG, Mermaid, React 렌더링을 제어합니다. 이러한 보호 조치가 있어도 공유 콘텐츠는 각 사용자의 브라우저에 전달됩니다. 모든 사용자가 아티팩트 출처를 신뢰하는 경우가 아니면 LAN 세션에서 `ARTIFACTY_ENABLE_REACT_RENDERER`를 비활성 상태로 유지하세요.
+
+원본 콘텐츠(`/artifacts/:id/raw`와 공유 링크의 원본 콘텐츠)에는 스크립트를 차단하는 `sandbox` 콘텐츠 보안 정책을 붙여 제공합니다. HTML 콘텐츠(`text/html`, `application/xhtml+xml`)는 `text/plain` 소스로 반환하므로, 브라우저는 페이지를 렌더링하지 않고 마크업을 그대로 보여 줍니다. 렌더링된 HTML은 아티팩트 뷰어에서 확인하세요. 따라서 HTML이나 SVG 아티팩트를 `/raw`로 직접 열어도 로그인한 사용자의 권한으로 코드를 실행할 수 없습니다. React 렌더러를 활성화한 경우, 누군가 React 프레임 URL을 직접 열어도 `sandbox allow-scripts` 정책이 적용됩니다.
 
 전체 신뢰 경계 요약은 [위협 모델](threat-model.md)을 참고하세요.
 
@@ -81,8 +140,10 @@ Origin 검사를 활성 상태로 유지하세요. 중앙 대시보드의 Origin
 
 ## 리버스 프록시와 감사 접속 주소
 
-`ARTIFACTY_URL`에는 외부에서 접근할 HTTP(S) 기본 URL을 설정하세요. 끝의 슬래시를 정리한 주소를 브라우저 화면과 OpenAPI에 사용합니다. 미설정 시 기존 리스닝 주소를 사용합니다. 서버는 프록시가 종료한 TLS를 알 수 없으므로, TLS 리버스 프록시 뒤에서 운영할 때는 이 값을 설정하세요. 이 Origin과 정확히 일치하는 브라우저 양식은 Origin 검사를 통과합니다. `https` 주소를 통한 요청이 이 Origin이나 호스트를 사용하면 `Secure` 쿠키를 받습니다. 리스닝 주소로 직접 접근하는 요청은 계속 동작하며, 일반 HTTP에서는 `Secure` 쿠키를 받지 않습니다.
+`ARTIFACTY_URL`에는 외부에서 접근할 HTTP(S) 기본 URL을 설정하세요. 끝의 슬래시를 정리한 주소를 브라우저 화면과 OpenAPI에 사용합니다. 미설정 시 기존 리스닝 주소를 사용합니다. 서버는 프록시가 종료한 TLS를 알 수 없으므로, TLS 리버스 프록시 뒤에서 운영할 때는 이 값을 설정하세요. 이 Origin과 정확히 일치하는 브라우저 양식은 Origin 검사를 통과합니다. `https` 주소를 통한 요청이 이 Origin이나 호스트를 사용하면 `Secure` 쿠키를 받습니다. 리스닝 주소로 직접 접근하는 요청은 계속 동작하며, 일반 HTTP에서는 `Secure` 쿠키를 받지 않습니다. `ARTIFACTY_URL`의 호스트는 [허용 호스트 이름](#허용-호스트-이름)에도 포함됩니다.
 
 `ARTIFACTY_TRUSTED_PROXIES`에는 신뢰할 프록시 IP 또는 CIDR을 쉼표나 줄바꿈으로 구분해 설정하세요. 잘못된 값이 있으면 서버가 시작되지 않습니다. 소켓 피어가 신뢰 목록에 있을 때만 `X-Forwarded-For`를 해석합니다. 목록을 오른쪽부터 읽고 신뢰하지 않는 첫 주소에서 멈춥니다. 그보다 왼쪽 값은 클라이언트가 보낸 값이므로 결과에 영향을 주지 않습니다. 헤더가 없거나 모든 주소가 신뢰 목록에 속하면 소켓 피어를 사용합니다. 읽어야 하는 항목의 형식이 잘못됐거나 헤더가 8192바이트 또는 100개 항목을 넘으면 클라이언트 주소를 확인할 수 없는 상태로 처리합니다. 이때 네트워크 정책이 비어 있지 않으면 요청을 거부하고, 이런 요청은 모두 하나의 요청 속도 제한 버킷을 공유합니다. 신뢰 목록이 비어 있으면 전달 헤더를 무시합니다. 프록시는 실제 피어 주소를 헤더에 추가하도록 설정하고, 외부에서 전달한 헤더를 그대로 신뢰하지 마세요.
+
+신뢰 프록시는 브라우저가 사용한 주소도 알려 줄 수 있습니다. 신뢰 프록시가 보낸 요청이면 `X-Forwarded-Proto`(`http` 또는 `https`)와 `X-Forwarded-Host`로 만든 출처를 브라우저 Origin 검사에서 추가로 허용합니다. `X-Forwarded-Proto`가 `https`이면 세션 쿠키에 `Secure`를 붙입니다. `X-Forwarded-Host`의 모든 이름은 허용 호스트 이름이어야 합니다. 프록시가 이 헤더를 직접 설정하고, 클라이언트가 보낸 값은 덮어쓰도록 구성하세요. 다른 상대가 보낸 요청은 이 헤더로 출처를 추가할 수 없습니다.
 
 선택한 주소는 IP 접근 정책, 정책 변경 시 잠금 방지, 요청 제한과 SSE 재검사에 동일하게 사용합니다. 새 HTTP 감사 기록의 `metadata.clientAddress`에 접속 주소를 저장하며, 이전 기록이나 로컬 CLI 작업에 주소를 소급해 추가하지 않습니다. `/api/audit`에는 관리자 권한과 `admin` 토큰 스코프가 필요합니다. 일반 사용자의 감사 조회 결과에서는 이 필드를 제거합니다. 이벤트·웹훅·알림에는 주소를 추가하지 않습니다. 관리자용 전체 백업에는 감사 기록이 포함되므로 접근을 제한하세요.

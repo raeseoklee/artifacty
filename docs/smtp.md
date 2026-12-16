@@ -8,7 +8,7 @@ Sign in as an administrator and open **Administration → Email / SMTP** (`/admi
 
 Use the settings from your mail service. This guide does not supply provider credentials.
 
-TLS or STARTTLS is required. Artifacty validates the server certificate and does not fall back to an insecure connection. If the username is empty, SMTP authentication is disabled and the stored password is cleared. If a username is present, leaving the password field empty keeps the existing password.
+TLS or STARTTLS is required. Artifacty validates the server certificate and does not fall back to an insecure connection. If the username is empty, SMTP authentication is disabled and the stored password is cleared. If a username is present, leaving the password field empty keeps the existing password, but only while the host, port, TLS mode, and username stay the same. If you change any of them, enter the password again. Otherwise, Artifacty does not save the settings and shows **Enter the SMTP password again when you change the host, port, TLS mode, or username.** (`SMTP_PASSWORD_REQUIRED`). The saved password is therefore never used with a different mail server or account.
 
 ## Reset a user's password
 
