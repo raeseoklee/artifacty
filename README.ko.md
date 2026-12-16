@@ -56,7 +56,7 @@ Artifacty를 실행하려면 Node.js 22.16.0 이상이 필요하며 Node 24를 �
 선택적으로 활성화할 수 있는 React 렌더러는 Babel 8을 사용합니다. 지원하는 Node.js 버전은 `^22.18.0 || >=24.11.0`입니다. 이 렌더러를 활성화한다면 호환되는 버전을 사용하세요.
 렌더러는 저장소에 커밋된 브라우저 번들 `src/client/react-bundle.js`로 React 19를 실행합니다. `react` 또는 `react-dom` 버전을 바꾸면 `npm run build:react`를 실행하고 결과를 커밋하세요. 번들이 설치된 버전과 다르면 `npm test`가 실패합니다.
 
-브라우저 렌더러는 Mermaid 12.3.0을 사용합니다. Safari 17.4 이상처럼 ES2024를 지원하는 최신 브라우저를 사용하세요. Mermaid의 `classic` 스타일, `dagre` 레이아웃, `default` 테마는 그대로 유지됩니다.
+브라우저 렌더러는 Mermaid 12.4.1을 사용합니다. Safari 17.4 이상처럼 ES2024를 지원하는 최신 브라우저를 사용하세요. Mermaid의 `classic` 스타일, `dagre` 레이아웃, `default` 테마는 그대로 유지됩니다.
 
 npm에서 CLI를 전역 설치하세요.
 
@@ -646,7 +646,7 @@ curl -s "http://127.0.0.1:8787/api/artifacts/<id>" \
 
 모니터, 해, 달 버튼으로 시스템, 밝게, 어둡게 테마를 선택합니다. 각 아이콘에는 접근 가능한 이름이 있습니다. 브라우저는 선택을 `artifacty_theme`에 저장합니다. 시스템은 운영체제의 설정을 따릅니다.
 
-UI 조작 요소는 Bootstrap 5.3.8의 폼, 버튼, 버튼 그룹만 선택해 컴파일하고 Tabler 3.49 아이콘을 사용합니다. CDN 없이 로컬 자산을 제공합니다. Bootstrap, Tabler, Sass는 개발 의존성입니다. 생성한 자산을 다시 만들려면 `npm run build:ui`를 사용하세요. 애플리케이션은 서버 렌더링 UI를 유지합니다.
+UI 조작 요소는 Bootstrap 5.3.9의 폼, 버튼, 버튼 그룹만 선택해 컴파일하고 Tabler 3.55 아이콘을 사용합니다. CDN 없이 로컬 자산을 제공합니다. Bootstrap, Tabler, Sass는 개발 의존성입니다. 생성한 자산을 다시 만들려면 `npm run build:ui`를 사용하세요. 애플리케이션은 서버 렌더링 UI를 유지합니다.
 
 스키마와 저장소의 주요 사항은 다음과 같습니다.
 

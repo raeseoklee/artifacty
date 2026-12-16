@@ -53,7 +53,7 @@ The optional React renderer uses Babel 8. Its supported Node.js versions are
 `^22.18.0 || >=24.11.0`. Use a compatible version if you enable that renderer.
 The renderer runs React 19 from a committed browser bundle, `src/client/react-bundle.js`. After you change the `react` or `react-dom` version, run `npm run build:react` and commit the result. `npm test` fails when the bundle does not match the installed version.
 
-The browser renderer uses Mermaid 12.3.0. Use a current browser with ES2024 support, such as Safari 17.4 or newer. Mermaid keeps the `classic` look, `dagre` layout, and `default` theme.
+The browser renderer uses Mermaid 12.4.1. Use a current browser with ES2024 support, such as Safari 17.4 or newer. Mermaid keeps the `classic` look, `dagre` layout, and `default` theme.
 
 Install the CLI globally from npm:
 
@@ -675,7 +675,7 @@ Translations cover navigation, authentication, accounts, administration, backup,
 
 The monitor, sun, and moon buttons select System, Light, and Dark themes. Each icon has an accessible label. The browser stores the choice as `artifacty_theme`. System follows the operating system preference.
 
-UI controls use selectively compiled Bootstrap 5.3.8 forms, buttons, and button groups, with Tabler 3.49 icons. Assets are served locally without a CDN. Bootstrap, Tabler, and Sass are development dependencies; rebuild the generated assets with `npm run build:ui`. The application keeps its server-rendered UI.
+UI controls use selectively compiled Bootstrap 5.3.9 forms, buttons, and button groups, with Tabler 3.55 icons. Assets are served locally without a CDN. Bootstrap, Tabler, and Sass are development dependencies; rebuild the generated assets with `npm run build:ui`. The application keeps its server-rendered UI.
 
 Schema and storage:
 

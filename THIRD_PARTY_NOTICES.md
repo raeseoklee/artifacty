@@ -7,13 +7,13 @@ Artifacty includes CodeMirror 6 packages for the browser editor.
 
 The installed package metadata and license files are retained through npm dependency installation.
 
-## Bootstrap 5.3.8
+## Bootstrap 5.3.9
 
 Artifacty includes selected generated assets from this package.
 
 The MIT License (MIT)
 
-Copyright (c) 2011-2025 The Bootstrap Authors
+Copyright (c) 2011-2026 The Bootstrap Authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -42,7 +42,7 @@ Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name Pretendard.
 See the [Pretendard license](licenses/pretendard-LICENSE.txt) and the
 [source](https://github.com/orioncactus/pretendard/tree/v1.3.9).
 
-## Tabler Icons 3.52.0
+## Tabler Icons 3.55.0
 
 Artifacty includes selected generated assets from this package.
 
@@ -70,12 +70,12 @@ SOFTWARE.
 
 ## Mermaid and ELK
 
-The audited dependency snapshot uses Mermaid 12.3.0 (MIT) and elkjs 0.12.1
+The audited dependency snapshot uses Mermaid 12.4.1 (MIT) and elkjs 0.12.1
 (Eclipse Public License 2.0, with GNU GPL 3.0 or later named as a Secondary
 License). Mermaid distributes ELK layout code in its renderer
 chunks. Preserve these notices when redistributing those files.
 
-- [Mermaid license](licenses/mermaid-LICENSE.txt) and [corresponding source](https://github.com/mermaid-js/mermaid/tree/mermaid%4012.3.0).
+- [Mermaid license](licenses/mermaid-LICENSE.txt) and [corresponding source](https://github.com/mermaid-js/mermaid/tree/mermaid%4012.4.1).
 - [ELK license](licenses/elkjs-LICENSE.txt) and [corresponding source](https://github.com/kieler/elkjs/tree/0.12.1).
 
 Dependency versions can change within the package ranges. Review the resolved
