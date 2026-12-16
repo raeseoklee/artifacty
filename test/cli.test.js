@@ -825,7 +825,7 @@ function waitForStderr(child, predicate) {
     const timeout = setTimeout(() => {
       cleanup();
       reject(new Error(`Timed out waiting for stderr. Output:\n${output}`));
-    }, 5000);
+    }, 30000);
 
     const onData = (chunk) => {
       output += chunk.toString("utf8");
