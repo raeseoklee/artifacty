@@ -20,11 +20,30 @@ test("the artifact page carries an inert floating bar with the header actions", 
 
     await updateArtifact(app.store, single.id, { content: "# Two" });
     const twoVersions = await (await fetch(`${app.url}/artifacts/${single.id}`)).text();
-    assert.match(twoVersions, /<nav class="version-strip artifact-dock-versions" aria-label="[^"]+"><a class="version" href="[^"]+version=1">v1<\/a><a class="version active"/);
+    assert.match(twoVersions, /<nav class="version-strip artifact-dock-versions" aria-label="[^"]+"><a class="version active" href="[^"]+version=2" aria-current="page">v2<\/a><a class="version" href="[^"]+version=1">v1<\/a><\/nav>/, "newest version first");
     assert.match(twoVersions, /@property --sidebar-w \{ syntax: "<length>"; inherits: true; initial-value: 228px; \}/);
     assert.match(twoVersions, /:root\[data-sidebar-motion\] \{ transition: --sidebar-w/);
     assert.match(twoVersions, /prefers-reduced-motion: reduce\) \{ \.artifact-dock-bar/);
     assert.match(twoVersions, /@media \(max-width: 720px\) \{ \.artifact-dock \{ display: none; \} \}/, "phones keep the page header");
+  } finally {
+    await app.close();
+    await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("many versions stay on one scrolling row, newest first", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "artifacty-many-versions-"));
+  const app = await startServer({ home, port: 0 });
+  try {
+    const artifact = await createArtifact(app.store, { title: "Many", content: "v1", format: "text", sourceAgent: "test" });
+    for (let index = 2; index <= 30; index += 1) await updateArtifact(app.store, artifact.id, { content: `v${index}` });
+    const page = await (await fetch(`${app.url}/artifacts/${artifact.id}?version=12`)).text();
+    const strip = /<nav class="version-strip artifact-dock-versions"[^>]*>([\s\S]*?)<\/nav>/.exec(page)?.[1];
+    const order = [...strip.matchAll(/>v(\d+)<\/a>/g)].map((match) => Number(match[1]));
+    assert.deepEqual(order, Array.from({ length: 30 }, (_, index) => 30 - index));
+    assert.match(strip, /class="version active" href="[^"]+version=12" aria-current="page"/);
+    assert.match(page, /\.version-strip \{\s*display: inline-flex;\s*flex-wrap: nowrap;[\s\S]*?overflow-x: auto;/);
+    assert.match(page, /\.artifact-dock \.artifact-dock-versions \{ flex: 0 1 auto; min-width: 72px; max-width: 360px;/);
   } finally {
     await app.close();
     await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

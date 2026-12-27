@@ -45,6 +45,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   applySidebar(sidebarCollapsed);
   setupArtifactDock();
+  setupVersionStrips();
 });
 window.addEventListener("storage", (event) => {
   if (event.key !== "artifacty_sidebar" && event.key !== null) return;
@@ -64,6 +65,28 @@ document.addEventListener("keydown", (event) => {
     menu.querySelector("summary")?.focus();
   }
 });
+
+// Version strips list the newest version first on one row that scrolls
+// sideways. Bring the current version into view, and let a vertical mouse
+// wheel scroll the row while it still has room to move.
+function setupVersionStrips() {
+  for (const strip of document.querySelectorAll(".version-strip")) {
+    if (!("scrollLeft" in strip) || !strip.querySelector) continue;
+    const active = strip.querySelector(".version.active");
+    if (active && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft = active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    }
+    strip.addEventListener("wheel", (event) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const max = strip.scrollWidth - strip.clientWidth;
+      if (max <= 0) return;
+      const next = Math.min(max, Math.max(0, strip.scrollLeft + event.deltaY));
+      if (next === strip.scrollLeft) return;
+      event.preventDefault();
+      strip.scrollLeft = next;
+    }, { passive: false });
+  }
+}
 
 // The artifact page's floating bar docks once the header controls, ending
 // with the version switcher, have scrolled out above the viewport. Until then

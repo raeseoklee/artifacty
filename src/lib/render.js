@@ -1654,17 +1654,22 @@ export function renderAdminRetentionPage({ user, baseUrl, policy, lastSweep = nu
   });
 }
 
+// Versions read newest first on one row that scrolls sideways, so an
+// artifact with hundreds of versions keeps the bar and the strip one line
+// tall. sidebar.js scrolls the current version into view.
+function renderVersionLinks(artifact, version, view) {
+  return artifact.versions.slice().reverse().map((item) => {
+    const active = item.version === version.version;
+    return `<a class="version${active ? " active" : ""}" href="${view.href(`/artifacts/${encodeURIComponent(artifact.id)}?version=${item.version}`)}"${active ? ' aria-current="page"' : ""}>v${item.version}</a>`;
+  }).join("");
+}
+
 export function renderArtifactPage({ artifact, version, content, comments = [], baseUrl, authToken = "", locale = DEFAULT_LOCALE, currentPath = "/", user = null, permission = null, collection = null }) {
   const view = viewContext(locale, currentPath);
   const canEdit = permission == null || ["edit", "owner", "admin"].includes(permission);
   const canComment = canEdit || permission === "comment";
   const canArchive = permission == null || ["owner", "admin"].includes(permission);
-  const versionLinks = artifact.versions
-    .map((item) => {
-      const active = item.version === version.version ? " active" : "";
-      return `<a class="version${active}" href="${view.href(`/artifacts/${encodeURIComponent(artifact.id)}?version=${item.version}`)}">v${item.version}</a>`;
-    })
-    .join("");
+  const versionLinks = renderVersionLinks(artifact, version, view);
 
   const rendered = version.format === "collection" ? renderCollection(collection, view) : renderContent(version.format, content, version.metadata || {}, {
     reactFrameUrl: reactRendererEnabled()
@@ -2978,7 +2983,7 @@ ${darkThemeVariables}
     }
     .artifact-dock .artifact-dock-title:hover { background: none; color: var(--accent); }
     .artifact-dock-meta { flex: none; color: var(--label-2); font-size: var(--fs-callout); white-space: nowrap; }
-    .artifact-dock .artifact-dock-versions { flex: none; margin: 0; }
+    .artifact-dock .artifact-dock-versions { flex: 0 1 auto; min-width: 72px; max-width: 360px; margin: 0; }
     .artifact-dock-actions { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-left: var(--sp-2); }
     @media (min-width: 1100px) { body:has(> .workspace-header) .artifact-dock { left: var(--sidebar-w); } }
     /* The list's bar mirrors the search field and category filter. */
@@ -3339,16 +3344,21 @@ ${darkThemeVariables}
     /* Versions as a segmented control: the current version is the raised segment. */
     .version-strip {
       display: inline-flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       gap: 2px;
       max-width: 100%;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
       margin: 0 0 var(--sp-4);
       padding: 2px;
       border: 0;
       border-radius: 7px;
       background: var(--fill);
     }
+    .version-strip::-webkit-scrollbar { display: none; }
     .version {
+      flex: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
