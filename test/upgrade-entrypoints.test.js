@@ -93,13 +93,17 @@ function assertMigrationSnapshot(store) {
 test("HTTP startup snapshots the old schema before the first request", async (t) => {
   const { store, artifact } = await olderStore(t);
   const app = await startServer({ home: store.home, port: 0 });
-  t.after(() => app.close());
-  const snapshot = assertMigrationSnapshot(store);
-  const response = await fetch(`${app.url}/api/artifacts/${artifact.id}`);
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).content, "Preserve this version");
-  assert.equal(listUpgradeBackups(store).filter((item) => item.reason === "schema-upgrade").length, 1);
-  assert.equal(await readFile(path.join(snapshot.path, artifact.versions[0].path), "utf8"), "Preserve this version");
+  try {
+    const snapshot = assertMigrationSnapshot(store);
+    const response = await fetch(`${app.url}/api/artifacts/${artifact.id}`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).content, "Preserve this version");
+    assert.equal(listUpgradeBackups(store).filter((item) => item.reason === "schema-upgrade").length, 1);
+    assert.equal(await readFile(path.join(snapshot.path, artifact.versions[0].path), "utf8"), "Preserve this version");
+  } finally {
+    // Windows requires the retained SQLite handle to close before store removal.
+    await app.close();
+  }
 });
 
 test("local MCP first use shares the mandatory pre-migration snapshot guard", async (t) => {
