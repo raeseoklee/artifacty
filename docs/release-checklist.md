@@ -13,7 +13,9 @@ Ordinary pushes, releases, and weekly schedules do not start these workflows. A 
 3. Run **Publish** (`publish.yml`) separately on `main` while it still points to that commit. The publish job uses the `npm-publish` environment, whose deployment policy admits only `main`. Set `verification_run_id` to the successful candidate run ID.
 4. Publish checks the workflow identity, repository, result, and exact commit. It downloads the package from that successful attempt and publishes it without rebuilding or running package lifecycle scripts. OIDC Trusted Publishing remains in use.
 
-If the selected commit has changed, run candidate verification again. If the artifact expired or was deleted, verify again before publishing. A GitHub Release alone no longer publishes a package. **Security** can also be run manually without a release; its weekly schedule is disabled, and candidate verification calls it automatically. Scorecard results remain in GitHub code scanning; automatic external Scorecard result publication is disabled.
+If the selected commit has changed, run candidate verification again. If the artifact expired or was deleted, verify again before publishing. A GitHub Release alone no longer publishes a package. **Security** can also be run manually without a release; its weekly schedule is disabled, and candidate verification calls it automatically. This check stores Scorecard results in GitHub code scanning only.
+
+To refresh the public badge after verification, run **Publish OpenSSF Scorecard** manually on `main`. Check that the [public report](https://scorecard.dev/viewer/?uri=github.com/raeseoklee/artifacty) identifies the commit you checked. This workflow does not publish an npm package.
 
 The workflow files must first be committed and available on the default branch for manual dispatch. If branch protection currently requires checks on every PR, review that policy to fit this manual verification process. Repository rules are not changed by these workflow files. GitHub Actions usage limits can still prevent a manually requested run; local success does not bypass the publication gate.
 

@@ -10,10 +10,12 @@ suspected issue.
 
 ## Reporting a Vulnerability
 
-Use GitHub private vulnerability reporting if it is enabled for this repository.
-If private reporting is unavailable, open a GitHub issue with a brief summary.
-Do not include exploit details, secrets, private artifacts, or sensitive
-network information.
+[Report a vulnerability privately on GitHub](https://github.com/raeseoklee/artifacty/security/advisories/new).
+Keep the report private until a fix or mitigation is available. If the form
+is unavailable, request a private contact channel in a
+[GitHub issue](https://github.com/raeseoklee/artifacty/issues/new).
+Omit vulnerability details from the public request. Remove secrets, private
+artifacts and sensitive network information from all reports.
 
 Include the following information:
 
