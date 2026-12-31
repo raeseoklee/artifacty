@@ -4,11 +4,17 @@ English | [한국어](README.ko.md)
 
 [Documentation](docs/README.md) · [AI documentation index](llms.txt)
 
-[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
-[![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
 [![npm version](https://img.shields.io/npm/v/artifacty.svg)](https://www.npmjs.com/package/artifacty)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/artifacty)](https://www.npmjs.com/package/artifacty)
 [![Node.js >=22.16.0](https://img.shields.io/badge/node-%3E%3D22.16.0-339933.svg)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
+[![Documentation](https://img.shields.io/badge/docs-EN%20%7C%20KO-14649A)](https://raeseoklee.github.io/artifacty/)
+
+[![Latest release](https://img.shields.io/github/v/release/raeseoklee/artifacty)](https://github.com/raeseoklee/artifacty/releases/latest)
+[![Release checks](https://img.shields.io/github/actions/workflow/status/raeseoklee/artifacty/verify.yml?branch=main&label=release%20checks)](https://github.com/raeseoklee/artifacty/actions/workflows/verify.yml)
+[![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/raeseoklee/artifacty)](https://scorecard.dev/viewer/?uri=github.com/raeseoklee/artifacty)
 
 Artifacty stores AI-generated artifacts locally so agents can share them. Claude, Codex, Gemini, GitHub Copilot, Cursor, and other MCP tools can publish artifacts to the same store. Other agents can find, read, and update them without copying content through chat.
 

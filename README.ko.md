@@ -8,11 +8,17 @@
 <!-- 번역 기준: 영문 README.md, commit 9e73a9f -->
 <!-- 문체 및 영문 대조 검토: 2026-10-20 -->
 
-[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
-[![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
 [![npm version](https://img.shields.io/npm/v/artifacty.svg)](https://www.npmjs.com/package/artifacty)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![월간 다운로드](https://img.shields.io/npm/dm/artifacty)](https://www.npmjs.com/package/artifacty)
 [![Node.js >=22.16.0](https://img.shields.io/badge/node-%3E%3D22.16.0-339933.svg)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
+[![문서](https://img.shields.io/badge/docs-EN%20%7C%20KO-14649A)](https://raeseoklee.github.io/artifacty/ko/)
+
+[![최신 릴리스](https://img.shields.io/github/v/release/raeseoklee/artifacty)](https://github.com/raeseoklee/artifacty/releases/latest)
+[![릴리스 검증](https://img.shields.io/github/actions/workflow/status/raeseoklee/artifacty/verify.yml?branch=main&label=release%20checks)](https://github.com/raeseoklee/artifacty/actions/workflows/verify.yml)
+[![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/raeseoklee/artifacty)](https://scorecard.dev/viewer/?uri=github.com/raeseoklee/artifacty)
 
 Artifacty는 AI가 만든 아티팩트를 로컬에 보관하고 에이전트끼리 공유할 수 있는 저장소입니다. Claude, Codex, Gemini, GitHub Copilot, Cursor 등 MCP 도구가 같은 저장소에 아티팩트를 게시할 수 있습니다. 다른 에이전트는 채팅에 내용을 복사하지 않고도 결과물을 찾아 읽고 수정할 수 있습니다.
 
