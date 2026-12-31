@@ -35,7 +35,7 @@ test("provider selection keeps explicit overrides and legacy external precedence
 
 test("bundled ONNX model runs offline, normalizes vectors and retrieves Korean and English passages", { timeout: 120_000 }, async t => {
   t.after(closeLocalEmbeddingWorker);
-  const provider = createEmbeddingProvider({});
+  const provider = createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_PROVIDER: "local" });
   const started = performance.now();
   const documents = [
     "Java 서버에서 OutOfMemoryError가 발생했다. 힙 덤프를 분석하여 메모리 누수와 객체 참조를 확인한다.",
@@ -66,9 +66,10 @@ test("a custom model directory is selectable and corrupted model bytes are rejec
   const manifest = JSON.parse(await readFile(filename, "utf8"));
   manifest.id = "local/custom-e5";
   await writeFile(filename, JSON.stringify(manifest));
+  t.mock.method(process, "constrainedMemory", () => 1024 ** 3);
   const provider = createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_LOCAL_PATH: root });
   assert.match(provider.model, /^local\/custom-e5@/);
-  assert.notEqual(provider.model, createEmbeddingProvider({}).model);
+  assert.notEqual(provider.model, createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_PROVIDER: "local" }).model);
   assert.equal(provider.local.bundled, false);
   const [vector] = await provider.embed(["local model selection"]);
   assert.equal(vector.length, 384);

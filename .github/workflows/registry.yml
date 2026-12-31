@@ -1,0 +1,43 @@
+name: Publish MCP Registry entry
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: publish-mcp-registry
+jobs:
+  register:
+    if: github.ref == 'refs/heads/main' && github.repository == 'raeseoklee/artifacty'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the package identity and version
+        run: |
+          jq -e --slurpfile pkg package.json '
+            .name == "io.github.raeseoklee/artifacty" and .name == $pkg[0].mcpName and
+            .version == $pkg[0].version and .packages[0].identifier == $pkg[0].name and
+            .packages[0].version == .version' server.json
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Verify publisher and register the embedded server
+        run: |
+          set -euo pipefail
+          tag=v1.8.63
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/$tag"
+          curl -fsSL --retry 3 "$base/$archive" -o "$archive"
+          echo "f941fe70294f400d98705b584c889d68172409eca22b392cc1e0a59eaf2ae043  $archive" | sha256sum -c -
+          curl -fsSL --retry 3 "$base/$archive.sigstore.json" -o publisher.sigstore.json
+          cosign verify-blob --bundle publisher.sigstore.json \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$tag" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+          ./mcp-publisher validate --offline
+          ./mcp-publisher wait-for-npm --timeout 10m
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

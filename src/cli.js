@@ -11,6 +11,11 @@ const PACKAGE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "mcp" && args.length === 0) {
+    const { runStdioServer } = await import("./mcp-server.js");
+    return runStdioServer();
+  }
+
   const options = parseArgs(args, command);
 
   if (!command || command === "help" || command === "--help" || command === "-h") {
@@ -1062,6 +1067,7 @@ function printHelp() {
 Usage:
   artifacty --version
   artifacty token [--bytes 32] [--raw]
+  artifacty mcp
   artifacty serve [--host 127.0.0.1] [--port 8787] [--home ~/.artifacty] [--api-token token] [--generate-token] [--bytes 32] [--mcp-http] [--foreground]
   artifacty serve --foreground [--generate-token]
   artifacty start [--host 127.0.0.1] [--port 8787] [--home ~/.artifacty] [--api-token token] [--generate-token] [--mcp-http] [--timeout 30000]

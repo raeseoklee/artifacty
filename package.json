@@ -1,6 +1,7 @@
 {
   "name": "artifacty",
-  "version": "0.29.1",
+  "mcpName": "io.github.raeseoklee/artifacty",
+  "version": "0.30.0",
   "description": "Local artifact exchange for heterogeneous LLM agents via HTTP and MCP.",
   "type": "module",
   "keywords": [
@@ -29,6 +30,7 @@
     "mcp": "node src/mcp-server.js",
     "test": "node scripts/run-tests.mjs",
     "lint": "node scripts/lint.mjs",
+    "site:build": "node scripts/build-site.mjs",
     "docs:check": "node scripts/check-docs.mjs",
     "build:ui": "node scripts/build-ui.mjs",
     "build:react": "node scripts/build-react.mjs",
@@ -37,6 +39,8 @@
   },
   "files": [
     "src",
+    "llms.txt",
+    "server.json",
     "docs/artifact-schema-v1.md",
     "docs/assets/artifacty.png",
     "docs/assets/screenshots",

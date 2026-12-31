@@ -90,3 +90,15 @@ artifacty doctor
 - `artifacty doctor`가 실패 항목을 보고하지 않는지 확인하세요. 오프라인 저장소를 검사하려고 서버를 중지한 경우에는 서버 중지 경고가 표시되어도 됩니다.
 - 백그라운드 서비스를 설치하기 전에 `artifacty service install --dry-run`을 실행하세요.
 - 다른 운영체제의 정의를 검토하려면 `--platform macos|linux|windows`를 사용하세요.
+
+## 공개 프로젝트 사이트
+
+`npm run site:build`와 `node --test test/project-site.test.js`를 실행하세요. 영어와 한국어 페이지를 미리 보려면 `python3 -m http.server 8080 --bind 127.0.0.1 --directory .omx/pages`를 실행하고 `http://127.0.0.1:8080/artifacty/`를 여세요. 예시가 배포할 버전과 일치하는지, 화면 이미지에 민감한 정보가 없는지 확인하세요.
+
+처음 게시할 때는 GitHub Pages의 배포 원본을 **GitHub Actions**로 설정하세요. `main`에서 **Project website**(`pages.yml`)를 수동으로 실행하면 npm 배포와 별도로 정적 사이트가 게시됩니다. 게시한 사이트에서 `/artifacty/llms.txt`와 `/artifacty/sitemap.xml`을 확인하세요. 빌드 과정에서 저장소의 `llms.txt`에 사이트 링크를 추가합니다. 실행 중인 서버나 아티팩트 저장소에 접근하지 않습니다.
+
+## MCP Registry
+
+검증 전에 `server.json`의 두 버전 값을 npm 패키지 버전과 맞추세요. `mcpName`은 Registry의 서버 이름과 같아야 합니다. `mcp-publisher validate --offline`과 `node --test test/registry.test.js`를 실행하세요. npm 패키지는 `artifacty mcp`로 로컬 서버를 시작합니다.
+
+npm 게시 후 **Publish**는 패키지가 조회될 때까지 기다렸다가 GitHub OIDC로 인증해 서버를 등록합니다. 등록만 실패했다면 먼저 게시된 버전을 확인하세요. Registry에 해당 버전이 없을 때만 같은 `main` 커밋에서 **Publish MCP Registry entry**를 다시 실행하세요. npm 패키지를 다시 게시하지 마세요.

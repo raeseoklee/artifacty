@@ -3,17 +3,22 @@
 [English](README.md) | 한국어
 
 <!-- 컬렉션·카테고리·작성 이력 문서 대조: 2026-10-30 영문 동시 개정본 -->
-[문서 안내](docs/ko/README.md)
+[문서 안내](docs/ko/README.md) · [AI용 문서 색인](llms.txt)
 
 <!-- 번역 기준: 영문 README.md, commit 9e73a9f -->
 <!-- 문체 및 영문 대조 검토: 2026-10-20 -->
 
+[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
 [![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
 [![npm version](https://img.shields.io/npm/v/artifacty.svg)](https://www.npmjs.com/package/artifacty)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js >=22.16.0](https://img.shields.io/badge/node-%3E%3D22.16.0-339933.svg)](package.json)
 
 Artifacty는 AI가 만든 아티팩트를 로컬에 보관하고 에이전트끼리 공유할 수 있는 저장소입니다. Claude, Codex, Gemini, GitHub Copilot, Cursor 등 MCP 도구가 같은 저장소에 아티팩트를 게시할 수 있습니다. 다른 에이전트는 채팅에 내용을 복사하지 않고도 결과물을 찾아 읽고 수정할 수 있습니다.
+
+[프로젝트 사이트](https://raeseoklee.github.io/artifacty/ko/) · [연결 방법](https://raeseoklee.github.io/artifacty/ko/setup/)
+
+공식 MCP Registry에서 `io.github.raeseoklee/artifacty`를 찾으세요. 직접 설정하려면 로컬 stdio 서버의 실행 명령으로 `artifacty mcp`를 지정하세요. CLI를 먼저 설치해야 합니다.
 
 ![여러 AI 에이전트가 로컬 저장소를 통해 아티팩트를 공유하는 Artifacty 개요](docs/assets/artifacty.png)
 
@@ -390,7 +395,9 @@ artifacty index rebuild --embeddings
 
 `check`는 선택한 제공자로 실제 추론을 실행합니다. `rebuild`는 기존 아티팩트를 색인하며, 새로 생성하거나 수정한 아티팩트는 백그라운드에서 색인합니다. 모델을 바꾸면 서버와 같은 환경 설정·저장소에서 임베딩 색인을 다시 만드세요.
 
-키워드 검색만 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled`를 설정하세요. 다른 값은 `local`, `command`, `openai-compatible`입니다. 제공자를 명시하지 않으면 기존 명령 설정, 기존 URL 설정 순으로 우선 적용하고, 둘 다 없으면 기본 모델을 사용합니다. 다른 로컬 모델은 `ARTIFACTY_EMBEDDINGS_LOCAL_PATH`로 지정합니다. 모델 선택, 개인정보 처리, 라이선스와 검증 절차는 [로컬 모델과 의미 검색](docs/ko/embeddings.md)을 참고하세요.
+물리 메모리나 Node.js가 감지한 프로세스 메모리 한도가 2 GiB 미만이면 기본적으로 키워드 검색만 사용합니다. 이 환경에서 로컬 모델을 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=local`을 설정하거나 로컬 모델 경로를 지정하세요. 2 GiB는 자동 선택 기준이며 실제 추론 메모리 사용량을 제한하지 않습니다.
+
+키워드 검색만 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled`를 설정하세요. 다른 값은 `local`, `command`, `openai-compatible`입니다. 제공자를 명시하지 않으면 기존 명령 설정, 기존 URL 설정 순으로 우선 적용하고, 둘 다 없으면 메모리 조건에 따라 로컬 모델을 선택합니다. 다른 로컬 모델은 `ARTIFACTY_EMBEDDINGS_LOCAL_PATH`로 지정합니다. 모델 선택, 개인정보 처리, 라이선스와 검증 절차는 [로컬 모델과 의미 검색](docs/ko/embeddings.md)을 참고하세요.
 
 ### 관계
 
@@ -786,7 +793,7 @@ Artifacty가 읽는 모든 `ARTIFACTY_*` 변수를 아래에 정리했습니다.
 | `ARTIFACTY_MCP_ALLOWED_ORIGINS` | 서버 자신의 출처 외에 HTTP `/mcp`를 호출할 수 있는 브라우저 출처(쉼표로 구분). 그 밖의 `Origin` 헤더는 `403`으로 거부하며, 에이전트는 이 헤더를 보내지 않음 | 미설정 |
 | `ARTIFACTY_API_TOKEN` | HTTP API와 LAN/팀 공유에 필요한 공용 토큰 | — |
 | `ARTIFACTY_LOCALE` | 관리자 언어 설정을 저장하기 전의 초기 UI 기본값(`en` 또는 `ko`) | `en` |
-| `ARTIFACTY_EMBEDDINGS_PROVIDER` | `local`, `command`, `openai-compatible`, `disabled`; 명시하지 않으면 명령 → URL → 기본 로컬 모델 순 | 자동 선택 |
+| `ARTIFACTY_EMBEDDINGS_PROVIDER` | `local`, `command`, `openai-compatible`, `disabled`; 명시하지 않으면 명령 → URL → 메모리 조건에 따른 로컬 모델 순 | 자동 선택 |
 | `ARTIFACTY_EMBEDDINGS_LOCAL_PATH` | 사용자 ONNX 모델의 `embedding-model.json`이 있는 디렉터리 | 기본 포함 모델 |
 | `ARTIFACTY_EMBEDDINGS_URL` | 외부 OpenAI 호환 임베딩 API의 기본 URL | — |
 | `ARTIFACTY_EMBEDDINGS_MODEL` | 외부 API·명령 제공자의 모델 이름 | 제공자 기본값 |

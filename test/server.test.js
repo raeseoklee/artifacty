@@ -389,7 +389,7 @@ test("serves HTTP API and browser artifact pages", async () => {
       assert.equal(reactFrameResponse.status, 200);
       assert.match(reactFrameResponse.headers.get("content-security-policy"), /unsafe-eval/);
       const reactFrameHtml = await reactFrameResponse.text();
-      assert.match(reactFrameHtml, /<script src="\/assets\/react-bundle\.js"><\/script>/);
+      assert.match(reactFrameHtml, /<script src="\/assets\/react-bundle\.js\?v=[\d.]+"><\/script>/);
       assert.doesNotMatch(reactFrameHtml, /\/umd\//);
       const reactBundleResponse = await fetch(`${app.url}/assets/react-bundle.js`);
       assert.equal(reactBundleResponse.status, 200);
@@ -490,7 +490,7 @@ test("serves HTTP API and browser artifact pages", async () => {
     });
     assert.equal(opaqueViewerAssetResponse.status, 200);
     assert.equal(opaqueViewerAssetResponse.headers.get("access-control-allow-origin"), "null");
-    assert.equal(opaqueViewerAssetResponse.headers.get("vary"), "Origin");
+    assert.equal(opaqueViewerAssetResponse.headers.get("vary"), "Origin, Accept-Encoding");
 
     const codeMirrorVendorResponse = await fetch(`${app.url}/vendor/npm/codemirror`);
     assert.equal(codeMirrorVendorResponse.status, 200);
@@ -510,7 +510,7 @@ test("serves HTTP API and browser artifact pages", async () => {
     });
     assert.equal(opaqueMermaidVendorResponse.status, 200);
     assert.equal(opaqueMermaidVendorResponse.headers.get("access-control-allow-origin"), "null");
-    assert.equal(opaqueMermaidVendorResponse.headers.get("vary"), "Origin");
+    assert.equal(opaqueMermaidVendorResponse.headers.get("vary"), "Origin, Accept-Encoding");
 
     const reactBundleAsset = await fetch(`${app.url}/assets/react-bundle.js`);
     assert.equal(reactBundleAsset.status, 200);
@@ -1410,7 +1410,7 @@ test("allows null-origin CORS only for vendored JS assets, not sensitive routes"
     assert.equal(nullOrigin.status, 200);
     assert.match(nullOrigin.headers["content-type"], /javascript/);
     assert.equal(nullOrigin.headers["access-control-allow-origin"], "null");
-    assert.equal(nullOrigin.headers["vary"], "Origin");
+    assert.equal(nullOrigin.headers["vary"], "Origin, Accept-Encoding");
 
     const noOrigin = await rawRequest(app.url, "HEAD", vendorPath, {});
     assert.equal(noOrigin.status, 200);
@@ -1500,7 +1500,7 @@ test("serves the OpenAPI document and HTML API reference with no auth required",
     assert.match(html, /API reference/);
     assert.match(html, /\/api\/artifacts/);
     assert.match(html, /openapi\.json/);
-    assert.match(html, /src="\/assets\/api-docs\.js"/);
+    assert.match(html, /src="\/assets\/api-docs\.js\?v=[\d.]+"/);
     const koreanDocs = await fetch(`${app.url}/docs/api?lang=ko`);
     assert.match(await koreanDocs.text(), /<html lang="ko">/);
     for (const method of ["GET", "HEAD"]) {

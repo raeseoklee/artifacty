@@ -92,3 +92,15 @@ artifacty doctor
 - Confirm `artifacty doctor` reports no failures. A stopped server warning is acceptable when intentionally checking an offline store.
 - Before installing a background service, run `artifacty service install --dry-run`.
 - To review a definition for another operating system, use `--platform macos|linux|windows`.
+
+## Public project website
+
+Run `npm run site:build` and `node --test test/project-site.test.js`. To preview the English and Korean pages, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory .omx/pages` and open `http://127.0.0.1:8080/artifacty/`. Check the examples against the release and review the sample screenshots for sensitive data.
+
+Select **GitHub Actions** as the GitHub Pages source before the first publication. Run **Project website** (`pages.yml`) manually on `main`. This publishes the static project pages separately from npm. Check `/artifacty/llms.txt` and `/artifacty/sitemap.xml` on the published site. The build adds the website links to the repository's `llms.txt` and reads no running server or artifact store.
+
+## MCP Registry
+
+Before verification, match both version fields in `server.json` to the npm package version. Keep `mcpName` equal to the Registry name. Run `mcp-publisher validate --offline` and `node --test test/registry.test.js`. The npm entry starts the local server with `artifacty mcp`.
+
+After npm publication, **Publish** waits for the package and registers it using GitHub OIDC. If only registration fails, check the published versions first. Retry **Publish MCP Registry entry** on the same `main` commit only if that Registry version is absent. Do not republish the npm package.

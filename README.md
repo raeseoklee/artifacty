@@ -2,14 +2,19 @@
 
 English | [한국어](README.ko.md)
 
-[Documentation](docs/README.md)
+[Documentation](docs/README.md) · [AI documentation index](llms.txt)
 
+[![MCP Registry](https://img.shields.io/badge/MCP-Registry-14649A)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
 [![Publish](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml/badge.svg)](https://github.com/raeseoklee/artifacty/actions/workflows/publish.yml)
 [![npm version](https://img.shields.io/npm/v/artifacty.svg)](https://www.npmjs.com/package/artifacty)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js >=22.16.0](https://img.shields.io/badge/node-%3E%3D22.16.0-339933.svg)](package.json)
 
 Artifacty stores AI-generated artifacts locally so agents can share them. Claude, Codex, Gemini, GitHub Copilot, Cursor, and other MCP tools can publish artifacts to the same store. Other agents can find, read, and update them without copying content through chat.
+
+[Project website](https://raeseoklee.github.io/artifacty/) · [Setup](https://raeseoklee.github.io/artifacty/setup/)
+
+Find `io.github.raeseoklee/artifacty` in the official MCP Registry. For manual configuration, install the CLI and use `artifacty mcp` as the local stdio server command.
 
 ![Artifacty overview showing multiple AI agents sharing artifacts through a local exchange](docs/assets/artifacty.png)
 
@@ -425,7 +430,9 @@ artifacty index rebuild --embeddings
 
 The check command runs inference with the selected provider. Rebuild indexes existing artifacts; newly created or updated artifacts are indexed in the background. After changing models, rebuild embeddings using the same environment and store as the server.
 
-Set `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled` to use keyword search only. Other choices are `local`, `command`, and `openai-compatible`. Without an explicit provider, an existing command configuration takes precedence over an existing URL configuration; otherwise Artifacty uses the bundled model. Custom local models use `ARTIFACTY_EMBEDDINGS_LOCAL_PATH`. See [local models and semantic search](docs/embeddings.md) for model selection, privacy, licenses, and verification.
+If physical memory or the process memory limit reported by Node.js is below 2 GiB, Artifacty defaults to keyword search. Set `ARTIFACTY_EMBEDDINGS_PROVIDER=local` or specify a local model directory to opt in on these hosts. This threshold controls automatic selection only. It does not cap inference memory.
+
+Set `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled` to use keyword search only. Other choices are `local`, `command`, and `openai-compatible`. Without an explicit provider, an existing command configuration takes precedence over an existing URL configuration; otherwise Artifacty selects a local model if memory permits. Custom local models use `ARTIFACTY_EMBEDDINGS_LOCAL_PATH`. See [local models and semantic search](docs/embeddings.md) for model selection, privacy, licenses, and verification.
 
 ### Relations
 
@@ -881,7 +888,7 @@ The table lists every `ARTIFACTY_*` variable that Artifacty reads. `node src/cli
 | `ARTIFACTY_MCP_ALLOWED_ORIGINS` | Comma-separated browser origins, besides the server's own, that may call HTTP `/mcp`. Other `Origin` headers get `403`; agents send none | unset |
 | `ARTIFACTY_API_TOKEN` | Shared token required for HTTP API and LAN/team sharing | — |
 | `ARTIFACTY_LOCALE` | Initial UI default (`en` or `ko`) before administrator language settings are saved | `en` |
-| `ARTIFACTY_EMBEDDINGS_PROVIDER` | `local`, `command`, `openai-compatible`, or `disabled`; when unset, command → URL → bundled local model | automatic |
+| `ARTIFACTY_EMBEDDINGS_PROVIDER` | `local`, `command`, `openai-compatible`, or `disabled`; when unset, command → URL → local model if memory permits | automatic |
 | `ARTIFACTY_EMBEDDINGS_LOCAL_PATH` | Custom ONNX model directory containing `embedding-model.json` | bundled model |
 | `ARTIFACTY_EMBEDDINGS_URL` | Base URL of an external OpenAI-compatible embeddings API | — |
 | `ARTIFACTY_EMBEDDINGS_MODEL` | Model name for the external API or command provider | provider default |

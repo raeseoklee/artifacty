@@ -1,5 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+
+export const APP_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 
 export const EDITOR_CLIENT_PATH = "/assets/editor.js";
 export const VIEWER_CLIENT_PATH = "/assets/viewer.js";
@@ -55,7 +57,7 @@ export function editorImportMapJson() {
     imports: Object.fromEntries(
       EDITOR_VENDOR_PACKAGES.map((packageName) => [
         packageName,
-        EDITOR_VENDOR_IMPORT_OVERRIDES[packageName] || `/vendor/npm/${packageName}`
+        (EDITOR_VENDOR_IMPORT_OVERRIDES[packageName] || `/vendor/npm/${packageName}`) + `?v=${APP_VERSION}`
       ])
     )
   });

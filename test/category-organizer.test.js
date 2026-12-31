@@ -193,8 +193,8 @@ test("organizer page renders both panes, entry links and client messages in each
     const html = renderCategoryOrganizerPage({ user, locale, currentPath: `/categories/organize${locale === "ko" ? "?lang=ko" : ""}` });
     const t = createI18n(locale);
     assert.match(html, /data-category-organizer/);
-    assert.match(html, /<script type="module" src="\/assets\/category-organizer\.js"><\/script>/);
-    assert.match(html, /<script type="module" src="\/assets\/categories\.js"><\/script>/);
+    assert.match(html, /<script type="module" src="\/assets\/category-organizer\.js\?v=[\d.]+"><\/script>/);
+    assert.match(html, /<script type="module" src="\/assets\/categories\.js\?v=[\d.]+"><\/script>/);
     assert.ok(html.includes(t.t("organizer.title")));
     assert.ok(html.includes(t.t("organizer.uncategorizedOnly")));
     assert.match(html, /name="uncategorized" class="form-check-input" checked/);

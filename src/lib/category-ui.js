@@ -1,3 +1,4 @@
+import { APP_VERSION } from "./editor-assets.js";
 const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 
@@ -78,5 +79,5 @@ export function renderCategoryNavigation({ user, view }) {
     <summary>${view.text("category.navigation")}</summary>
     <div class="category-navigation-content"><a class="category-all-link" href="${view.href("/")}">${view.text("category.allArtifacts")}</a><div data-category-tree></div><a class="category-manage-link" href="${view.href("/categories/organize")}">${view.text("category.organize")}</a><a class="category-manage-link" href="${view.href("/categories")}">${view.text("category.manage")}</a></div>
     <p class="category-navigation-status" data-category-nav-status role="status" aria-live="polite"></p><button class="btn btn-outline-secondary category-undo" type="button" data-category-undo hidden>${view.text("category.undo")}</button>
-  </details><script src="/assets/category-tree-boot.js"></script>`;
+  </details><script src="/assets/category-tree-boot.js?v=${APP_VERSION}"></script>`;
 }

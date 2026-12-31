@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { createHmac } from "node:crypto";
 import { createCategory, updateCategory, deleteCategory, listArtifactCategoryIds, listCategories, listCategoryTeams, setCategoryArtifact, setCategoryMemberships } from "./lib/categories.js";
 import { isMainModule } from "./lib/entrypoint.js";
@@ -104,7 +106,7 @@ import { sendSmtpMail } from "./lib/smtp-client.js";
 import { MAX_BACKUP_BYTES, buildStoreBackup, exportStoreToString, importStoreBundle, importStoreFromString } from "./lib/backup.js";
 import { convertAgentArtifact, decodeMediaContent, mediaContentType } from "./lib/converters.js";
 import { createLineDiff, createStructuredDiff, diffFormatFor, resolveDiffView } from "./lib/diff.js";
-import { EDITOR_CLIENT_PATH, REACT_BUNDLE_PATH, VIEWER_CLIENT_PATH, editorClientFilePath, editorVendorPath, reactBundleFilePath, viewerClientFilePath } from "./lib/editor-assets.js";
+import { APP_VERSION, EDITOR_CLIENT_PATH, REACT_BUNDLE_PATH, VIEWER_CLIENT_PATH, editorClientFilePath, editorVendorPath, reactBundleFilePath, viewerClientFilePath } from "./lib/editor-assets.js";
 import { createEmbeddingProvider } from "./lib/embeddings.js";
 import { EVENT_TYPES, publish, sanitizeEventForDelivery, subscribe } from "./lib/events.js";
 import { createI18n, localeFromBodyOrUrl, localeFromUrl, localizedHref, enabledLocales, defaultLocale, runWithLanguageSettings, TRANSLATIONS } from "./lib/i18n.js";
@@ -129,6 +131,7 @@ import { allowedHostPolicy, isAllowedHostHeader, isSameHostRequest, normalizePub
 import { generateToken } from "./lib/token.js";
 import { deliverWebhook, registerWebhookDispatcher } from "./lib/webhooks.js";
 import { createMcpJsonRpcHandler } from "./mcp-server.js";
+import { enableServerSqliteReuse } from "./lib/upgrade-backup.js";
 import { closePostgresPool } from "./lib/postgres-database.js";
 import {
   renderArtifactFormPage,
@@ -259,6 +262,8 @@ export async function startServer(options = {}) {
     requestedPort,
     portFallback: usedPortFallback
   });
+  const releaseSqlite = enableServerSqliteReuse(store);
+  server.once("close", releaseSqlite);
   const unsubscribeWebhooks = registerWebhookDispatcher(store, {
     listWebhooks,
     recordWebhookDelivery,
@@ -566,9 +571,7 @@ async function handleScopedRequest({ request, response, store, host, port, secur
     return response.end(headOnly ? undefined : content);
   }
   if (method === "GET" && pathname === "/assets/ui-controls.css") {
-    const content = await readFile(path.join(PACKAGE_ROOT, "src", "client", "ui-controls.css"), "utf8");
-    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    return response.end(headOnly ? undefined : content);
+    return sendStaticFile(response, path.join(PACKAGE_ROOT, "src", "client", "ui-controls.css"), headOnly, request, "text/css");
   }
   if (method === "GET" && pathname === "/assets/api-docs.js") {
     return sendJavaScriptFile(response, path.join(PACKAGE_ROOT, "src", "client", "api-docs.js"), headOnly, request);
@@ -3137,24 +3140,26 @@ function reactFrameContentSecurityPolicy() {
 }
 
 export async function sendJavaScriptFile(response, filePath, headOnly = false, request = null) {
-  const content = headOnly ? "" : await readFile(filePath, "utf8");
-  response.writeHead(200, {
-    "content-type": "text/javascript; charset=utf-8",
-    "cache-control": "no-store",
-    ...javascriptCorsHeaders(request),
-    "x-content-type-options": "nosniff"
-  });
-  response.end(headOnly ? undefined : content);
+  return sendStaticFile(response, filePath, headOnly, request, "text/javascript");
 }
 
-function javascriptCorsHeaders(request) {
-  if (request?.headers?.origin !== "null") {
-    return {};
-  }
-  return {
-    "access-control-allow-origin": "null",
-    vary: "Origin"
-  };
+const compressAsset = promisify(gzip);
+
+async function sendStaticFile(response, filePath, headOnly, request, type) {
+  const versioned = new URL(request?.url || "/", "http://artifacty.local").searchParams.get("v") === APP_VERSION;
+  const javascript = type === "text/javascript";
+  const acceptsGzip = /(?:^|,)\s*gzip\s*(?:;\s*q=(?:1(?:\.0*)?|0?\.\d*[1-9]\d*))?\s*(?:,|$)/i.test(request?.headers?.["accept-encoding"] || "");
+  let content = headOnly ? null : await readFile(filePath);
+  if (acceptsGzip && content) content = await compressAsset(content, { level: 4 });
+  response.writeHead(200, {
+    "content-type": type + "; charset=utf-8",
+    "cache-control": versioned ? "private, max-age=31536000, immutable" : "private, no-cache",
+    vary: javascript ? "Origin, Accept-Encoding" : "Accept-Encoding",
+    ...(javascript && request?.headers?.origin === "null" ? { "access-control-allow-origin": "null" } : {}),
+    ...(acceptsGzip ? { "content-encoding": "gzip" } : {}),
+    "x-content-type-options": "nosniff"
+  });
+  response.end(content);
 }
 
 export function sendRedirect(response, location, headers = {}) {

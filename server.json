@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.raeseoklee/artifacty",
+  "title": "Artifacty",
+  "description": "Share, search and version documents, code and diagrams across AI agents in a local store.",
+  "repository": {
+    "url": "https://github.com/raeseoklee/artifacty",
+    "source": "github"
+  },
+  "version": "0.30.0",
+  "websiteUrl": "https://raeseoklee.github.io/artifacty/setup/",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "artifacty",
+      "version": "0.30.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ]
+    }
+  ]
+}

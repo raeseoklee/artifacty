@@ -1,10 +1,3 @@
-import { EditorView, basicSetup } from "codemirror";
-import { EditorState } from "@codemirror/state";
-import { javascript } from "@codemirror/lang-javascript";
-import { html } from "@codemirror/lang-html";
-import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
-
 const viewerMessages = {
   filter: "Filter", filterColumn: "Filter column {column}", ruleFilter: "Filter by rule id",
   rowsShown: "{visible} of {total} rows shown", resultsShown: "{visible} of {total} results shown"
@@ -16,24 +9,11 @@ function viewerText(key, params = {}) {
   return viewerMessages[key].replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match));
 }
 
-const viewerTheme = EditorView.theme({
-  "&": {
-    minHeight: "50vh"
-  },
-  ".cm-content": {
-    minHeight: "50vh"
-  },
-  ".cm-scroller": {
-    overflow: "auto"
-  }
-});
-
-for (const container of document.querySelectorAll("[data-artifacty-code-viewer]")) {
-  enhanceCodeViewer(container);
-}
-
-for (const codeEl of document.querySelectorAll("pre > code[class*='language-']")) {
-  enhanceMarkdownCodeBlock(codeEl);
+const codeSelector = "[data-artifacty-code-viewer], pre > code[class*='language-']";
+if (document.querySelector(codeSelector)) {
+  enhanceCodeBlocks().catch(() => {
+    // The server-rendered source remains readable if highlighting is unavailable.
+  });
 }
 
 enhanceMermaidEmbeds();
@@ -46,84 +26,114 @@ for (const section of document.querySelectorAll("[data-artifact-sarif]")) {
   enhanceSarifViewer(section);
 }
 
-function enhanceCodeViewer(container) {
-  const source = container.querySelector("textarea")?.value || "";
-  const fallback = container.querySelector(".artifact-code-fallback");
-  const language = container.dataset.language || "";
-
-  const mount = document.createElement("div");
-  mount.className = "artifact-codemirror-mount";
-  container.append(mount);
-
-  new EditorView({
-    doc: source,
-    parent: mount,
-    extensions: [
-      basicSetup,
-      EditorState.readOnly.of(true),
-      EditorView.editable.of(false),
-      EditorView.lineWrapping,
-      viewerTheme,
-      languageExtension(language)
-    ]
+async function enhanceCodeBlocks() {
+  const [{ EditorView, basicSetup }, { EditorState }, { javascript }, { html }, { json }, { markdown }] = await Promise.all([
+    import("codemirror"),
+    import("@codemirror/state"),
+    import("@codemirror/lang-javascript"),
+    import("@codemirror/lang-html"),
+    import("@codemirror/lang-json"),
+    import("@codemirror/lang-markdown")
+  ]);
+  const viewerTheme = EditorView.theme({
+    "&": {
+      minHeight: "50vh"
+    },
+    ".cm-content": {
+      minHeight: "50vh"
+    },
+    ".cm-scroller": {
+      overflow: "auto"
+    }
   });
 
-  fallback?.remove();
-}
-
-function languageExtension(language) {
-  const normalized = String(language || "").trim().toLowerCase();
-  if (["js", "javascript", "jsx"].includes(normalized)) {
-    return javascript({ jsx: true });
+  for (const container of document.querySelectorAll("[data-artifacty-code-viewer]")) {
+    enhanceCodeViewer(container);
   }
-  if (["ts", "typescript", "tsx"].includes(normalized)) {
-    return javascript({ typescript: true, jsx: normalized === "tsx" });
-  }
-  if (["html", "xml", "svg"].includes(normalized)) {
-    return html();
-  }
-  if (normalized === "json") {
-    return json();
-  }
-  if (["md", "markdown"].includes(normalized)) {
-    return markdown();
-  }
-  return [];
-}
 
-// --- Markdown/notebook embedded rendering (roadmap section 14 and 15) -----
-//
-// The server always renders fenced code blocks as escaped
-// `<pre><code class="language-x">` (see markdownToHtml/renderMarkdownCodeFence
-// in src/lib/render.js), so the page is already correct without JS. This
-// only upgrades that markup to read-only CodeMirror highlighting.
-
-function enhanceMarkdownCodeBlock(codeEl) {
-  const pre = codeEl.closest("pre");
-  if (!pre || !pre.isConnected) {
-    return;
+  for (const codeEl of document.querySelectorAll("pre > code[class*='language-']")) {
+    enhanceMarkdownCodeBlock(codeEl);
   }
-  const match = /language-([a-zA-Z0-9+#_.-]+)/.exec(codeEl.className || "");
-  const language = match ? match[1] : "";
-  const source = codeEl.textContent || "";
 
-  const mount = document.createElement("div");
-  mount.className = "artifact-doc-codemirror";
+  function enhanceCodeViewer(container) {
+    const source = container.querySelector("textarea")?.value || "";
+    const fallback = container.querySelector(".artifact-code-fallback");
+    const language = container.dataset.language || "";
 
-  new EditorView({
-    doc: source,
-    parent: mount,
-    extensions: [
-      basicSetup,
-      EditorState.readOnly.of(true),
-      EditorView.editable.of(false),
-      EditorView.lineWrapping,
-      viewerTheme,
-      languageExtension(language)
-    ]
-  });
+    const mount = document.createElement("div");
+    mount.className = "artifact-codemirror-mount";
+    container.append(mount);
 
-  pre.replaceWith(mount);
+    new EditorView({
+      doc: source,
+      parent: mount,
+      extensions: [
+        basicSetup,
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        EditorView.lineWrapping,
+        viewerTheme,
+        languageExtension(language)
+      ]
+    });
+
+    fallback?.remove();
+  }
+
+  function languageExtension(language) {
+    const normalized = String(language || "").trim().toLowerCase();
+    if (["js", "javascript", "jsx"].includes(normalized)) {
+      return javascript({ jsx: true });
+    }
+    if (["ts", "typescript", "tsx"].includes(normalized)) {
+      return javascript({ typescript: true, jsx: normalized === "tsx" });
+    }
+    if (["html", "xml", "svg"].includes(normalized)) {
+      return html();
+    }
+    if (normalized === "json") {
+      return json();
+    }
+    if (["md", "markdown"].includes(normalized)) {
+      return markdown();
+    }
+    return [];
+  }
+
+  // --- Markdown/notebook embedded rendering (roadmap section 14 and 15) -----
+  //
+  // The server always renders fenced code blocks as escaped
+  // `<pre><code class="language-x">` (see markdownToHtml/renderMarkdownCodeFence
+  // in src/lib/render.js), so the page is already correct without JS. This
+  // only upgrades that markup to read-only CodeMirror highlighting.
+
+  function enhanceMarkdownCodeBlock(codeEl) {
+    const pre = codeEl.closest("pre");
+    if (!pre || !pre.isConnected) {
+      return;
+    }
+    const match = /language-([a-zA-Z0-9+#_.-]+)/.exec(codeEl.className || "");
+    const language = match ? match[1] : "";
+    const source = codeEl.textContent || "";
+
+    const mount = document.createElement("div");
+    mount.className = "artifact-doc-codemirror";
+
+    new EditorView({
+      doc: source,
+      parent: mount,
+      extensions: [
+        basicSetup,
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        EditorView.lineWrapping,
+        viewerTheme,
+        languageExtension(language)
+      ]
+    });
+
+    pre.replaceWith(mount);
+  }
 }
 
 // ```mermaid``` fences render server-side as a placeholder

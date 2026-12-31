@@ -116,7 +116,7 @@ test("team cards show the count, keep the no-JS checkbox form, and escape names 
   assert.match(html, /관리자 \(admin@example\.com\) \(you\)/);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; \(&lt;b&gt;@example\.com\)/);
   assert.doesNotMatch(html, /<img src=x/);
-  assert.match(html, /<script type="module" src="\/assets\/team-members\.js"><\/script>/);
+  assert.match(html, /<script type="module" src="\/assets\/team-members\.js\?v=[\d.]+"><\/script>/);
   const directory = JSON.parse(/<script type="application\/json" id="team-directory">([^]*?)<\/script>/.exec(html)[1]);
   assert.equal(directory.currentUserId, "admin");
   assert.equal(directory.users.some((person) => person.id === "u-off"), false);

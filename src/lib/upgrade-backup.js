@@ -342,10 +342,80 @@ export function createUpgradeBackup(input, options = {}) {
   finally { release(); }
 }
 
+// Only a running server retains a connection. Offline CLI upgrades, restores
+// and independent stores keep the full protected-open lifecycle.
+const serverConnections = new WeakMap();
+
+export function enableServerSqliteReuse(store) {
+  if (isPostgresStore(store)) return () => {};
+  const slot = { idle: null };
+  serverConnections.set(store, slot);
+  return () => {
+    serverConnections.delete(store);
+    slot.idle?.db.close();
+    slot.idle = null;
+  };
+}
+
+function sqliteLease(store, slot, connection) {
+  const { db } = connection;
+  let released = false;
+  function live() {
+    if (released) throw new Error("SQLite connection is closed");
+    return db;
+  }
+  return {
+    exec(sql) { live().exec(sql); },
+    prepare(sql) {
+      const statement = live().prepare(sql);
+      return {
+        get(...args) { live(); return statement.get(...args); },
+        all(...args) { live(); return statement.all(...args); },
+        run(...args) { live(); return statement.run(...args); }
+      };
+    },
+    close() {
+      if (released) return;
+      released = true;
+      // An unfinished transaction must roll back before another caller can read.
+      if (serverConnections.get(store) !== slot || slot.idle || db.isTransaction !== false) db.close();
+      else slot.idle = connection;
+    }
+  };
+}
+
+function reusableConnection(store, connection, targetVersion) {
+  // A separate process can write to the store. Re-enter protected startup
+  // after an external commit, file replacement, or maintenance operation.
+  if (!lstatSync(store.home, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(store.artifactsDir, { throwIfNoEntry: false })?.isDirectory() ||
+      lstatSync(store.indexPath, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  const stat = lstatSync(store.dbPath, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.dev !== connection.dev || stat.ino !== connection.ino) return false;
+  if (readdirSync(store.home).some(name => name === ".upgrade.lock" || name === ".upgrade-reaper" || name.startsWith(".restore-"))) return false;
+  const { db } = connection;
+  return db.prepare("PRAGMA foreign_keys").get().foreign_keys === 1 &&
+    db.prepare("PRAGMA data_version").get().data_version === connection.dataVersion &&
+    db.prepare("SELECT value FROM meta WHERE key = 'store_version'").get()?.value === String(targetVersion) &&
+    db.prepare("SELECT value FROM meta WHERE key = 'application_version'").get()?.value === APP_VERSION;
+}
+
 // The lock spans the snapshot, migrations, and application-version marker.
 // Existing application handles must be stopped separately before an upgrade.
 export function openProtectedDatabase(input, targetVersion, initialize) {
   const store = paths(input);
+  const slot = serverConnections.get(input);
+  if (slot?.idle) {
+    const connection = slot.idle;
+    slot.idle = null;
+    let reuse = false;
+    try {
+      reuse = reusableConnection(store, connection, targetVersion);
+      if (reuse) return sqliteLease(input, slot, connection);
+    } finally {
+      if (!reuse) connection.db.close();
+    }
+  }
   const release = lockStore(store);
   let db;
   try {
@@ -364,7 +434,10 @@ export function openProtectedDatabase(input, targetVersion, initialize) {
     initialize(db);
     if (state.appVersion !== APP_VERSION) db.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('application_version', ?)").run(APP_VERSION);
     if (schemaUpgrade || appUpdate) pruneAutomatic(store);
-    return db;
+    if (!slot) return db;
+    const { dev, ino } = lstatSync(store.dbPath);
+    const dataVersion = db.prepare("PRAGMA data_version").get().data_version;
+    return sqliteLease(input, slot, { db, dev, ino, dataVersion });
   } catch (cause) { db?.close(); throw cause; }
   finally { release(); }
 }

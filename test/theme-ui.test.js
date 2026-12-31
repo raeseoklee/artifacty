@@ -25,7 +25,8 @@ test('theme choice writes only its preference and syncs across tabs',()=>{
 });
 test('theme controls are translated, outside language forms, hidden without JS and CSS honors explicit choices',()=>{
   const html=renderDashboard({artifacts:[],baseUrl:'http://localhost',locale:'ko'});
-  assert.ok(html.indexOf('<script src="/assets/theme.js">')<html.indexOf('<style>'));
+  const theme = html.indexOf('<script src="/assets/theme.js?v=');
+  assert.ok(theme >= 0 && theme < html.indexOf('<style>'));
   assert.match(html,/data-theme-controls hidden/);assert.match(html,/data-theme-choice="system"[^>]*aria-label="시스템"/);
   assert.match(html,/class="ui-icon"/);
   assert.match(html,/:root\[data-theme="dark"\]/);assert.match(html,/:root:not\(\[data-theme="light"\]\)/);

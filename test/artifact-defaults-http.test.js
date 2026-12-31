@@ -46,7 +46,7 @@ test("admin access page shows the defaults section and saves it with the locale 
   assert.match(page.body, /Defaults for new artifacts/);
   assert.match(page.body, /action="\/admin\/access\/artifact-defaults"/);
   assert.match(page.body, /Team: every signed-in user can open it\./);
-  assert.match(page.body, /<script type="module" src="\/assets\/artifact-defaults.js">/);
+  assert.match(page.body, /<script type="module" src="\/assets\/artifact-defaults.js\?v=[\d.]+">/);
   assert.equal((await request("/assets/artifact-defaults.js")).status, 200);
 
   const fields = new URLSearchParams([["visibility", "private"], ["sharePermission", "comment"],

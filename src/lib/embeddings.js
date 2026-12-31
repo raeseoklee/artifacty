@@ -3,15 +3,21 @@
 // precedence unless ARTIFACTY_EMBEDDINGS_PROVIDER selects a provider or disables it.
 
 import { createLocalEmbeddingProvider } from "./local-embeddings.js";
+import os from "node:os";
 import { spawn } from "node:child_process";
 import { metadataSearchText } from "./storage.js";
 
 const DEFAULT_OPENAI_MODEL = "text-embedding-3-small";
 const DEFAULT_COMMAND_MODEL = "command";
 
-// Returns the selected provider, or null when explicitly disabled. `config` defaults to process.env but accepts a plain object so
-// callers (and tests) can configure a provider without mutating the real
-// environment.
+const MIN_AUTO_LOCAL_MEMORY = 2 * 1024 ** 3;
+
+// Use the configured ceiling, not fluctuating free memory. Node reports zero
+// when the OS does not provide a process limit.
+function lowMemoryHost() {
+  const limit = process.constrainedMemory();
+  return os.totalmem() < MIN_AUTO_LOCAL_MEMORY || (limit > 0 && limit < MIN_AUTO_LOCAL_MEMORY);
+}
 export function createEmbeddingProvider(config = process.env) {
   const selected = normalizeString(config.ARTIFACTY_EMBEDDINGS_PROVIDER).toLowerCase();
   if (selected === "disabled") return null;
@@ -26,6 +32,7 @@ export function createEmbeddingProvider(config = process.env) {
     if (!url) throw new Error("ARTIFACTY_EMBEDDINGS_URL is required for the API provider");
     return createOpenAiCompatibleProvider(url, config);
   }
+  if (!selected && !normalizeString(config.ARTIFACTY_EMBEDDINGS_LOCAL_PATH) && lowMemoryHost()) return null;
   return createLocalEmbeddingProvider(config);
 }
 

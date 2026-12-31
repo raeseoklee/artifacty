@@ -1,3 +1,4 @@
+import { APP_VERSION } from "./editor-assets.js";
 import { parseExplainer } from './explainers.js';
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -32,7 +33,7 @@ export function renderExplainer(content, view) {
 function flowFrame(block) {
   const data = JSON.stringify({ nodes: block.items.map(item => item.label), edges: block.connections.map(edge => ({ from: block.items.findIndex(item => item.id === edge.from), to: block.items.findIndex(item => item.id === edge.to), label: edge.label || '' })), direction: block.diagram.direction }).replace(/</g, '\\u003c');
   return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px;font-family:system-ui;background:#fff;color:#172b3a}svg{max-width:100%;height:auto;display:block;margin:auto}.node{cursor:pointer}.node:focus{outline:3px solid #2563eb}.node.current rect,.node.current polygon{stroke:#2563eb!important;stroke-width:4px!important;fill:#dbeafe!important}.edgePath.visited path,.flowchart-link.visited{stroke:#2563eb!important;stroke-width:4px!important}body.dark{background:#1d2127;color:#e2e8f0}body.dark .node rect,body.dark .node polygon{fill:#293345!important;stroke:#94a3b8!important}body.dark svg text{fill:#e2e8f0!important}body.dark .edgeLabel rect{fill:#293345!important}body.dark .node.current rect,body.dark .node.current polygon{fill:#253f68!important;stroke:#93b4f4!important}@keyframes flow-travel{to{stroke-dashoffset:-28}}.flowchart-link.visited{stroke-dasharray:9 5;animation:flow-travel 1s linear infinite}@media(prefers-reduced-motion:reduce){.flowchart-link.visited{animation:none;stroke-dasharray:none}}#error{white-space:pre-wrap}</style></head><body><div id="graph"></div><p id="error" role="status"></p><script type="module">
-import mermaid from '/vendor/npm/mermaid/dist/mermaid.esm.min.mjs';
+import mermaid from '/vendor/npm/mermaid/dist/mermaid.esm.min.mjs?v=${APP_VERSION}';
 const data=${data};
 const encode=text=>Array.from(text).map(char=>'#'+char.codePointAt(0)+';').join('');
 const encodeEdge=text=>Array.from(text).map(char=>/^[\\p{L}\\p{N} .,?!:_-]$/u.test(char)?char:'#'+char.codePointAt(0)+';').join('');

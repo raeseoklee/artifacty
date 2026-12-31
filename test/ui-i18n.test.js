@@ -43,7 +43,7 @@ test('public share viewer carries inert translated client messages and no accoun
 });
 test('viewer client falls back to English and applies Korean interpolation', () => {
   const source = readFileSync(new URL('../src/client/viewer.js', import.meta.url), 'utf8');
-  const messages = source.slice(source.indexOf('const viewerMessages'), source.indexOf('const viewerTheme'));
+  const messages = source.slice(source.indexOf('const viewerMessages'), source.indexOf('const codeSelector'));
   for (const config of ['', '{invalid', '{"filterColumn":"{column}열 필터"}']) {
     const context = { document: { getElementById: () => ({ textContent: config }) } };
     vm.createContext(context); vm.runInContext(messages, context);
@@ -53,7 +53,7 @@ test('viewer client falls back to English and applies Korean interpolation', () 
 
 test('rendered viewer configuration preserves placeholders through client interpolation', () => {
   const source = readFileSync(new URL('../src/client/viewer.js', import.meta.url), 'utf8');
-  const clientMessages = source.slice(source.indexOf('const viewerMessages'), source.indexOf('const viewerTheme'));
+  const clientMessages = source.slice(source.indexOf('const viewerMessages'), source.indexOf('const codeSelector'));
   for (const locale of ['en', 'ko']) {
     const html = renderSharedArtifactPage({ artifact: { title: 'Original', artifactType: 'document' }, version: { format: 'csv', version: 1 }, content: 'Name\nOriginal', locale, sharePath: '/s/token' });
     const config = html.match(/id="artifacty-viewer-i18n">([^<]*)<\/script>/)[1];

@@ -54,13 +54,15 @@ The HTTP API accepts `GET /api/artifacts?q=...&mode=semantic`, and MCP `artifact
 
 | Setting | Result |
 | --- | --- |
-| No provider, command, or URL setting | Bundled local ONNX model |
+| No embedding settings | Bundled ONNX model when memory permits, otherwise keyword search |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=local` | Bundled model, or the directory specified by `ARTIFACTY_EMBEDDINGS_LOCAL_PATH` |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=command` | Executable specified by `ARTIFACTY_EMBEDDINGS_COMMAND` |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=openai-compatible` | API specified by `ARTIFACTY_EMBEDDINGS_URL` |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled` | Keyword search only |
 
-When `ARTIFACTY_EMBEDDINGS_PROVIDER` is unset, a configured command takes precedence over a configured URL. The bundled model is the fallback configuration only when neither is set. This preserves existing external integrations. To select the local model despite an old command or URL setting, explicitly set `ARTIFACTY_EMBEDDINGS_PROVIDER=local`.
+If physical memory or the process memory limit reported by Node.js is below 2 GiB, Artifacty defaults to keyword search. Set `ARTIFACTY_EMBEDDINGS_PROVIDER=local` or specify a local model directory to opt in on these hosts. This threshold controls automatic selection only. It does not cap inference memory.
+
+When `ARTIFACTY_EMBEDDINGS_PROVIDER` is unset, a configured command takes precedence over a configured URL. When neither is set, Artifacty checks the local model path and memory limits. To select the local model despite an old command or URL setting, explicitly set `ARTIFACTY_EMBEDDINGS_PROVIDER=local`.
 
 For an external API:
 

@@ -1,0 +1,35 @@
+# Artifacty
+
+> Artifacty is a self-hosted, versioned store for AI-generated documents, code and diagrams. Agents share artifacts through the Model Context Protocol (MCP). People can review changes in a browser or use the CLI and HTTP API.
+
+Local clients must use the same store or connect to the same server. Access rules still apply. This index covers the public project documentation on main. Check the installed version against the release notes before relying on a feature.
+
+## Official sources
+
+- [Official MCP Registry entry and stdio launch arguments](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.raeseoklee%2Fartifacty/versions/latest)
+
+- [Published npm package](https://www.npmjs.com/package/artifacty)
+- [Release notes](https://github.com/raeseoklee/artifacty/releases)
+- [Source and MIT license](https://github.com/raeseoklee/artifacty)
+
+## English
+
+- [Install and run Artifacty](https://raw.githubusercontent.com/raeseoklee/artifacty/main/README.md)
+- [Connect agents and configure MCP](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/integrations.md)
+- [Review artifacts and compare versions](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/user-guide.md)
+- [Explain diagrams and follow branches](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/interactive-explainers.md)
+- [MCP tools and permissions](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/mcp-public-api.md)
+- [Network access and sharing](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/network-sharing.md)
+- [Storage options and PostgreSQL setup](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/postgresql.md)
+- [Security policy](https://raw.githubusercontent.com/raeseoklee/artifacty/main/SECURITY.md)
+
+## 한국어
+
+- [설치와 실행](https://raw.githubusercontent.com/raeseoklee/artifacty/main/README.ko.md)
+- [에이전트 연결과 MCP 설정](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/integrations.md)
+- [아티팩트 검토와 버전 비교](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/user-guide.md)
+- [다이어그램에서 흐름 따라가기](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/interactive-explainers.md)
+- [MCP 도구와 접근 권한](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/mcp-public-api.md)
+- [네트워크 접근과 공유](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/network-sharing.md)
+- [저장소 선택과 PostgreSQL 설정](https://raw.githubusercontent.com/raeseoklee/artifacty/main/docs/ko/postgresql.md)
+- [보안 정책](https://raw.githubusercontent.com/raeseoklee/artifacty/main/SECURITY.ko.md)

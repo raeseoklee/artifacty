@@ -1181,7 +1181,7 @@ export function createRemoteMcpJsonRpcHandler(options = {}) {
   };
 }
 
-async function runStdioServer(options = {}) {
+export async function runStdioServer(options = {}) {
   const requester = createClientRequester(writeJsonRpcResponse);
   const jsonRpcHandler = createStdioJsonRpcHandler({ ...options, requester });
   const rl = readline.createInterface({

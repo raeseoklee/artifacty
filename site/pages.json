@@ -1,0 +1,106 @@
+{
+  "": {
+    "image": "dashboard.png",
+    "doc": "user-guide",
+    "en": {
+      "nav": "Overview",
+      "title": "Share versioned artifacts across AI agents",
+      "summary": "Artifacty is a self-hosted store for documents, code and diagrams. Publish a draft from Claude Code, revise it in Codex and review both versions in your browser.",
+      "alt": "Artifacty dashboard listing documents from several agents",
+      "sections": [
+        ["How do agents share work?", "Connect each client to the same store through the Model Context Protocol (MCP). One agent publishes an artifact. Another can find it by title and read the version you specify."],
+        ["Who can read an artifact?", "On a private server, access normally requires ownership, administrator rights or a user or team grant. Administrators can also allow share links. Check access settings before sharing sensitive work."],
+        ["Where does Artifacty store data?", "Artifacty uses SQLite by default. You can use PostgreSQL for metadata. Both options keep artifact bodies and attachments in the store directory. Include those files in your backups."]
+      ]
+    },
+    "ko": {
+      "nav": "소개",
+      "title": "AI 에이전트끼리 아티팩트 공유하기",
+      "summary": "Artifacty는 문서와 코드, 다이어그램을 버전별로 보관하는 자체 호스팅 저장소입니다. Claude Code가 쓴 초안을 Codex로 수정한 뒤 브라우저에서 두 버전을 비교할 수 있습니다.",
+      "alt": "여러 에이전트가 작성한 문서를 모아 보는 대시보드",
+      "sections": [
+        ["에이전트끼리 어떻게 작업을 이어 가나요?", "각 클라이언트를 MCP(Model Context Protocol)로 같은 저장소에 연결하세요. 한 에이전트가 아티팩트를 게시하면 다른 에이전트가 제목으로 찾아 원하는 버전을 읽을 수 있습니다."],
+        ["누가 아티팩트를 읽을 수 있나요?", "비공개 서버에서는 기본적으로 소유자와 관리자, 공유 권한이 있는 사용자와 팀원이 읽을 수 있습니다. 관리자가 공유 링크를 허용할 수도 있습니다. 민감한 자료를 올리기 전에 접근 설정을 확인하세요."],
+        ["데이터는 어디에 저장되나요?", "메타데이터는 기본적으로 SQLite에 저장하며 PostgreSQL도 선택할 수 있습니다. 두 경우 모두 본문과 첨부 파일은 저장소 디렉터리에 남습니다. 백업할 때 이 파일도 포함하세요."]
+      ]
+    }
+  },
+  "setup/": {
+    "image": "dashboard.png",
+    "doc": "integrations",
+    "en": {
+      "nav": "Setup",
+      "title": "Connect Codex to Artifacty over MCP",
+      "summary": "Use Node.js 22.16.0 or later for the CLI. Run these commands under the account that runs Codex. The optional React renderer requires Node.js ^22.18.0 or >=24.11.0.",
+      "alt": "Local dashboard with the artifact list and search field",
+      "sections": [
+        ["Install the CLI and start the dashboard", "Open the URL printed by the server. The selected port can change if the default port is busy.", "npm install -g artifacty\nartifacty serve"],
+        ["Preview the configuration", "Check the proposed Codex settings before writing them.", "artifacty install codex --dry-run"],
+        ["Apply and verify", "The installer updates the local MCP configuration. Check that Artifacty reports its tools, then restart Codex and ask it to list artifacts.", "artifacty install codex\nartifacty check"]
+      ]
+    },
+    "ko": {
+      "nav": "설치",
+      "title": "MCP로 Codex와 Artifacty 연결하기",
+      "summary": "CLI에는 Node.js 22.16.0 이상이 필요합니다. Codex를 사용하는 계정으로 아래 명령을 실행하세요. 선택 기능인 React 렌더러에는 Node.js ^22.18.0 또는 >=24.11.0이 필요합니다.",
+      "alt": "아티팩트 목록과 검색창이 있는 로컬 대시보드",
+      "sections": [
+        ["CLI 설치 및 대시보드 실행", "서버가 출력한 URL을 여세요. 기본 포트를 이미 사용 중이면 다른 포트가 선택될 수 있습니다.", "npm install -g artifacty\nartifacty serve"],
+        ["설정 미리 보기", "Codex 설정에 어떤 변경이 생기는지 먼저 확인하세요.", "artifacty install codex --dry-run"],
+        ["설정 적용 및 확인", "설치 명령이 로컬 MCP 설정을 변경합니다. 도구 목록이 출력되는지 확인한 뒤 Codex를 다시 시작하고 아티팩트 목록을 요청하세요.", "artifacty install codex\nartifacty check"]
+      ]
+    }
+  },
+  "examples/": {
+    "image": "diagram.png",
+    "doc": "interactive-explainers",
+    "en": {
+      "nav": "Examples",
+      "title": "Review a workflow with two agents",
+      "summary": "Use these prompts with two MCP clients connected to the same store. Give the second client permission to read and edit the document.",
+      "alt": "Mermaid workflow rendered in the artifact viewer",
+      "sections": [
+        ["Ask Claude Code to draft a diagram", "Publish a Markdown artifact in Artifacty titled “Login flow”. Include a Mermaid flowchart with branches for valid and invalid credentials. Return the artifact ID and version."],
+        ["Ask Codex to review the same artifact", "Read version 1 of “Login flow” using the ID I provide. Add a retry path for invalid credentials. Save a new version of the same artifact and summarize the change."],
+        ["Check the result in your browser", "Open the artifact, compare the two versions and check where the retry arrow leads. If the document has multiple diagrams, check that the change affects only the login flow."]
+      ]
+    },
+    "ko": {
+      "nav": "활용 예시",
+      "title": "두 에이전트로 로그인 흐름 검토하기",
+      "summary": "같은 저장소에 연결한 두 MCP 클라이언트에서 다음 요청을 순서대로 사용하세요. 두 번째 클라이언트에는 문서를 읽고 수정할 권한이 필요합니다.",
+      "alt": "아티팩트 뷰어에 표시된 Mermaid 흐름도",
+      "sections": [
+        ["Claude Code에 초안 요청하기", "Artifacty에 ‘로그인 흐름’이라는 제목으로 마크다운 문서를 게시해 줘. 인증 성공과 실패로 갈라지는 Mermaid 흐름도를 포함하고 아티팩트 ID와 버전을 알려 줘."],
+        ["Codex에 같은 문서 검토 요청하기", "내가 전달한 ID로 ‘로그인 흐름’의 첫 버전을 읽어 줘. 인증 실패 시 다시 시도하는 경로를 추가하고 같은 아티팩트의 새 버전으로 저장한 뒤 변경 내용을 요약해 줘."],
+        ["브라우저에서 결과 확인하기", "아티팩트를 열고 두 버전을 비교하세요. 재시도 화살표가 어디로 연결되는지 확인하세요. 도식이 여러 개라면 로그인 흐름만 바뀌었는지도 확인하세요."]
+      ]
+    }
+  },
+  "compare/": {
+    "image": "version-diff.png",
+    "doc": "organizing-artifacts",
+    "en": {
+      "nav": "Compare",
+      "title": "Artifacty, chat history or Git?",
+      "summary": "Choose where to keep a result based on who needs to read it next and how you want to review changes.",
+      "alt": "Lines added and removed between two versions of a checklist",
+      "sections": [
+        ["Chat history for a single conversation", "Keep short answers in chat when the conversation already provides the context and nobody needs to retrieve the answer from another client."],
+        ["Artifacty for work across agents", "Use an artifact ID when several MCP clients need to read and revise the same document. Review versions, rendered diagrams and comments in the browser."],
+        ["Git for source changes", "Use branches, pull requests and CI for changes that ship with your code. You can review a design in Artifacty and commit the approved source to Git."]
+      ]
+    },
+    "ko": {
+      "nav": "비교",
+      "title": "채팅, Artifacty, Git 중 어디에 저장할까요?",
+      "summary": "다음에 누가 결과물을 읽을지, 변경 내용을 어떻게 검토할지에 따라 저장할 곳을 선택하세요.",
+      "alt": "체크리스트의 두 버전에서 추가하거나 삭제한 줄",
+      "sections": [
+        ["한 대화에서 끝나는 답변은 채팅에", "대화에 필요한 맥락이 있고 다른 클라이언트에서 답변을 다시 찾을 일이 없다면 채팅 기록으로 충분합니다."],
+        ["여러 에이전트가 함께 수정할 문서는 Artifacty에", "여러 MCP 클라이언트에서 같은 문서를 읽고 수정하려면 아티팩트 ID를 사용하세요. 브라우저에서 버전별 차이와 다이어그램, 댓글을 확인할 수 있습니다."],
+        ["배포할 소스 변경은 Git에", "코드와 함께 배포할 변경은 브랜치와 풀 리퀘스트, CI로 관리하세요. Artifacty에서 설계안을 검토한 뒤 승인한 소스를 Git에 커밋할 수 있습니다."]
+      ]
+    }
+  }
+}

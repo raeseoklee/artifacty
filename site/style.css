@@ -1,0 +1,28 @@
+* { box-sizing: border-box }
+body { margin: auto; width: min(90%, 1160px); background: #fafbf9; color: #152536; font: 17px/1.65 system-ui,sans-serif; overflow-wrap: anywhere }
+:lang(ko) { word-break: keep-all }
+header, nav, footer { display: flex; align-items: center; gap: clamp(14px,3vw,40px); font-size: 15px }
+header, footer { padding: 22px 0 }
+header { border-bottom: 1px solid #ccd5df }
+.brand, footer span { margin-right: auto }
+.brand { font-size: 23px; font-weight: 780; letter-spacing: -.05em }
+a { color: inherit; text-decoration: none }
+a:hover, [aria-current] { text-decoration: underline; text-underline-offset: .4em; color: #0063a1 }
+article, section { display: grid; align-items: center; gap: 5%; grid-template-columns: 41% 54% }
+article { padding: clamp(50px,7vw,100px) 0 }
+img { display: block; width: 100%; border: 1px solid #ccd5df; border-radius: 10px; box-shadow: 0 16px 38px #20385815 }
+h1 { margin: 0 0 24px; font-size: clamp(36px,4.3vw,62px); line-height: 1.08; letter-spacing: -.05em; text-wrap: balance }
+h1:lang(ko) { line-height: 1.22 }
+p { margin: 0; color: #41556b }
+.action { display: inline-block; margin: 28px 20px 0 0; padding: 10px 18px; color: white; background: #0064a3; border-radius: 7px }
+section, footer { border-top: 1px solid #ccd5df }
+section { padding: 36px 0; align-items: start }
+h2 { margin: 0; font-size: 23px; line-height: 1.35; letter-spacing: -.025em }
+pre { margin-bottom: 0; padding: 16px; background: #152536; color: white; font-size: 15px; white-space: pre-wrap }
+@media(max-width: 780px) {
+  header { flex-wrap: wrap }
+  nav { order: 3; width: 100%; justify-content: space-between; font-size: 14px; gap: 6px }
+  article, section { grid-template-columns: 100%; gap: 28px }
+  section { gap: 12px; padding: 24px 0 }
+  footer { flex-wrap: wrap }
+}

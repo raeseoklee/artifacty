@@ -56,13 +56,15 @@ HTTP API는 `GET /api/artifacts?q=...&mode=semantic`, MCP의 `artifacty_list`는
 
 | 설정 | 동작 |
 | --- | --- |
-| 제공자·명령·URL을 모두 설정하지 않음 | 기본 포함 ONNX 모델 사용 |
+| 임베딩 설정 없음 | 메모리 조건을 충족하면 기본 ONNX 모델 사용, 그 외에는 키워드 검색 |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=local` | 기본 모델 또는 `ARTIFACTY_EMBEDDINGS_LOCAL_PATH` 디렉터리 사용 |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=command` | `ARTIFACTY_EMBEDDINGS_COMMAND`에 지정한 실행 파일 사용 |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=openai-compatible` | `ARTIFACTY_EMBEDDINGS_URL`에 지정한 API 사용 |
 | `ARTIFACTY_EMBEDDINGS_PROVIDER=disabled` | 키워드 검색만 사용 |
 
-`ARTIFACTY_EMBEDDINGS_PROVIDER`를 지정하지 않으면 명령 설정을 URL 설정보다 우선 적용합니다. 둘 다 없을 때 기본 모델을 사용하므로 기존 외부 연동 설정을 유지할 수 있습니다. 이전 명령·URL 설정이 있어도 로컬 모델을 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=local`을 명시하세요.
+물리 메모리나 Node.js가 감지한 프로세스 메모리 한도가 2 GiB 미만이면 기본적으로 키워드 검색만 사용합니다. 이 환경에서 로컬 모델을 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=local`을 설정하거나 로컬 모델 경로를 지정하세요. 2 GiB는 자동 선택 기준이며 실제 추론 메모리 사용량을 제한하지 않습니다.
+
+`ARTIFACTY_EMBEDDINGS_PROVIDER`를 지정하지 않으면 명령 설정을 URL 설정보다 우선 적용합니다. 둘 다 없으면 로컬 모델 경로와 메모리 조건을 확인합니다. 이전 명령·URL 설정이 있어도 로컬 모델을 사용하려면 `ARTIFACTY_EMBEDDINGS_PROVIDER=local`을 명시하세요.
 
 외부 API 설정 예시입니다.
 

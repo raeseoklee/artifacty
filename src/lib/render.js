@@ -6,9 +6,8 @@ import { parseCollection } from "./collections.js";
 import { renderExplainer } from "./render-explainer.js";
 import { uiIcon } from "./ui-icons.js";
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "../client/sidebar-width.js";
-import { readFileSync } from "node:fs";
 import { Marked } from "marked";
-import { EDITOR_CLIENT_PATH, REACT_BUNDLE_PATH, VIEWER_CLIENT_PATH, editorImportMapJson } from "./editor-assets.js";
+import { APP_VERSION, EDITOR_CLIENT_PATH, REACT_BUNDLE_PATH, VIEWER_CLIENT_PATH, editorImportMapJson } from "./editor-assets.js";
 import { createI18n, DEFAULT_LOCALE, editorMessages, localizedHref, availableLanguages } from "./i18n.js";
 import { ARTIFACT_FORMATS, ARTIFACT_TYPES, REVIEW_STATUSES, SAVED_VIEW_FILTER_KEYS, VISIBILITY_VALUES } from "./storage.js";
 import { MAX_AUTO_SHARE_TEAMS as MAX_AUTO_SHARE_ROWS } from "./artifact-defaults.js";
@@ -23,7 +22,6 @@ import {
 import { isNotebookObject } from "./converters.js";
 import { GROUP_BY_VALUES, groupKeyFor } from "./listing.js";
 
-const APP_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 
 export function renderCategoriesPage({ categories, teams, artifact, user, locale = DEFAULT_LOCALE, currentPath = "/categories" }) {
   const view = viewContext(locale, currentPath);
@@ -64,7 +62,7 @@ export function renderCategoryOrganizerPage({ user, locale = DEFAULT_LOCALE, cur
   const view = viewContext(locale, currentPath);
   return pageShell({ title: view.raw("organizer.title"), locale: view.locale,
     body: workspaceHeader(user, view) + renderCategoryOrganizerBody({ view }),
-    afterBody: '<script type="module" src="/assets/category-organizer.js"></script>' });
+    afterBody: `<script type="module" src="/assets/category-organizer.js?v=${APP_VERSION}"></script>` });
 }
 
 export function renderDashboard({ artifacts, baseUrl, filters = {}, pagination, locale = DEFAULT_LOCALE, currentPath = "/", user = null, savedViews = [], categories = [], embeddingsAvailable = false }) {
@@ -372,7 +370,7 @@ export function renderCollectionFormPage({ user, baseUrl, artifact, content, can
         <div data-collection-sections></div><button type="button" class="btn btn-outline-secondary" data-add-section>${view.text("collection.addSection")}</button>
         <noscript>${view.text("collection.requiresJavaScript")}</noscript>
         <footer class="editor-actions"><a href="${view.href(edit ? `/artifacts/${encodeURIComponent(artifact.id)}` : "/")}">${view.text("nav.cancel")}</a><button class="btn btn-primary" type="submit">${view.text(edit ? "form.saveVersion" : "form.create")}</button></footer>
-      </form></main>`, afterBody: '<script type="module" src="/assets/collections.js"></script>' });
+      </form></main>`, afterBody: `<script type="module" src="/assets/collections.js?v=${APP_VERSION}"></script>` });
 }
 
 function renderCollection(collection, view, { shared = false } = {}) {
@@ -1150,7 +1148,7 @@ export function renderAdminUpdatePage({ baseUrl, user, status = {}, locale = DEF
           <a href="${view.href("/admin/update")}">${view.text("update.refresh")}</a> <a data-update-login hidden href="${view.href("/login")}">${view.text("nav.signIn")}</a>
         </section>` : ""}
       </main>`,
-    afterBody: active ? '<script type="module" src="/assets/update.js"></script>' : ""
+    afterBody: active ? `<script type="module" src="/assets/update.js?v=${APP_VERSION}"></script>` : ""
   });
 }
 
@@ -1216,7 +1214,7 @@ export function renderAdminAccessPage({ baseUrl, user, mode, teams = [], users =
         <section class="meta-card"><h2>${view.text("access.samples")}</h2><p>${view.text("access.samplesHelp")}</p>
           ${["install", "remove"].map((action) => `<form method="post" action="/admin/samples/${action}">${localeInput(view.locale)}<button type="submit" class="btn btn-outline-secondary">${view.text(`access.samples.${action}`)}</button></form>`).join("")}</section>
       </main>`,
-    afterBody: teams.length ? '<script type="module" src="/assets/team-members.js"></script><script type="module" src="/assets/artifact-defaults.js"></script>' : ""
+    afterBody: teams.length ? `<script type="module" src="/assets/team-members.js?v=${APP_VERSION}"></script><script type="module" src="/assets/artifact-defaults.js?v=${APP_VERSION}"></script>` : ""
   });
 }
 
@@ -1781,7 +1779,7 @@ ${toolbarActions}
       </main>
     `,
     head: needsViewerScript ? editorHead() : "",
-    afterBody: `${frameResizeScript()}<script type="module" src="/assets/comment-lines.js"></script>${needsViewerScript ? viewerScript(view.locale) : ""}`,
+    afterBody: `${frameResizeScript()}<script type="module" src="/assets/comment-lines.js?v=${APP_VERSION}"></script>${needsViewerScript ? viewerScript(view.locale) : ""}`,
     locale: view.locale
   });
 }
@@ -2420,8 +2418,8 @@ export function renderReactFramePage({ title, content }) {
 <body>
   <div id="root"></div>
   <script type="application/json" id="artifacty-react-source">${source}</script>
-  <script src="${REACT_BUNDLE_PATH}"></script>
-  <script src="/vendor/npm/@babel/standalone/babel.min.js"></script>
+  <script src="${REACT_BUNDLE_PATH}?v=${APP_VERSION}"></script>
+  <script src="/vendor/npm/@babel/standalone/babel.min.js?v=${APP_VERSION}"></script>
   <script>
     const rootElement = document.getElementById("root");
     function report() {
@@ -2480,9 +2478,9 @@ export function renderReactFramePage({ title, content }) {
 }
 
 export function pageShell({ title, body, head = "", afterBody = "", locale = DEFAULT_LOCALE }) {
-  if (!afterBody.includes("/assets/categories.js")) afterBody += '<script type="module" src="/assets/categories.js"></script>';
-  if (!afterBody.includes("/assets/explainers.js")) afterBody += '<script type="module" src="/assets/explainers.js"></script>';
-  if (!afterBody.includes("/assets/collections.js")) afterBody += '<script type="module" src="/assets/collections.js"></script>';
+  if (!afterBody.includes("/assets/categories.js")) afterBody += `<script type="module" src="/assets/categories.js?v=${APP_VERSION}"></script>`;
+  if (!afterBody.includes("/assets/explainers.js")) afterBody += `<script type="module" src="/assets/explainers.js?v=${APP_VERSION}"></script>`;
+  if (!afterBody.includes("/assets/collections.js")) afterBody += `<script type="module" src="/assets/collections.js?v=${APP_VERSION}"></script>`;
   const darkThemeVariables = `        --bg: #1c1c1e;
         --bg-sidebar: #242426;
         --group: #2c2c2e;
@@ -2544,8 +2542,9 @@ export function pageShell({ title, body, head = "", afterBody = "", locale = DEF
 <html lang="${escapeAttribute(locale)}">
 <head>
   <meta charset="utf-8">
-  <script src="/assets/theme.js"></script><script type="module" src="/assets/auto-apply.js"></script>
-  <script src="/assets/sidebar.js"></script><script type="module" src="/assets/sidebar-width.js"></script>
+  ${/\/assets\/(?:category-organizer|team-members)\.js/.test(afterBody) ? `<script type="importmap">{"imports":{"/assets/categories.js":"/assets/categories.js?v=${APP_VERSION}","/assets/category-organizer.js":"/assets/category-organizer.js?v=${APP_VERSION}"}}</script>` : ""}
+  <script src="/assets/theme.js?v=${APP_VERSION}"></script><script type="module" src="/assets/auto-apply.js?v=${APP_VERSION}"></script>
+  <script src="/assets/sidebar.js?v=${APP_VERSION}"></script><script type="module" src="/assets/sidebar-width.js?v=${APP_VERSION}"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>${escapeHtml(title)}</title>
@@ -3742,7 +3741,7 @@ ${darkThemeVariables}
       .page-size-form select { min-height: 44px; }
     }
   </style>
-  <link rel="stylesheet" href="/assets/ui-controls.css">
+  <link rel="stylesheet" href="/assets/ui-controls.css?v=${APP_VERSION}">
 </head>
 <body>
   ${body}
@@ -3792,7 +3791,7 @@ function editorHead() {
 
 function editorScript(locale) {
   const config = JSON.stringify(editorMessages(locale)).replaceAll("<", "\\u003c");
-  return `<script>window.ARTIFACTY_I18N=${config};</script><script type="module" src="${EDITOR_CLIENT_PATH}"></script>`;
+  return `<script>window.ARTIFACTY_I18N=${config};</script><script type="module" src="${EDITOR_CLIENT_PATH}?v=${APP_VERSION}"></script>`;
 }
 
 function renderDateTime(value, view) {
@@ -3941,7 +3940,7 @@ function mermaidFrameContent(content) {
   <div id="artifacty-mermaid-viewport" tabindex="0" role="region" aria-label="Diagram"><div id="artifacty-mermaid"></div></div>
   <script type="application/json" id="artifacty-mermaid-source">${source}</script>
   <script type="module">
-    import mermaid from "/vendor/npm/mermaid/dist/mermaid.esm.min.mjs";
+    import mermaid from "/vendor/npm/mermaid/dist/mermaid.esm.min.mjs?v=${APP_VERSION}";
     const source = JSON.parse(document.getElementById("artifacty-mermaid-source").textContent);
     const target = document.getElementById("artifacty-mermaid");
     function report() {
@@ -4105,7 +4104,7 @@ function viewerScript(locale = DEFAULT_LOCALE) {
   const view = viewContext(locale, "/");
   const messages = Object.fromEntries(["filter", "filterColumn", "ruleFilter", "rowsShown", "resultsShown"].map((key) => [key, view.raw(`viewer.${key}`, { column: "{column}", visible: "{visible}", total: "{total}" })]));
   const config = JSON.stringify(messages).replaceAll("<", "\\u003c");
-  return `<script type="application/json" id="artifacty-viewer-i18n">${config}</script><script type="module" src="${VIEWER_CLIENT_PATH}"></script>`;
+  return `<script type="application/json" id="artifacty-viewer-i18n">${config}</script><script type="module" src="${VIEWER_CLIENT_PATH}?v=${APP_VERSION}"></script>`;
 }
 
 function reactRendererEnabled() {

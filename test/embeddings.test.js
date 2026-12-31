@@ -1,3 +1,4 @@
+import os from "node:os";
 import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
@@ -20,7 +21,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // glob.
 const COMMAND_FIXTURE = path.join(__dirname, "..", "scripts", "fixtures", "embeddings-command.js");
 
-test("createEmbeddingProvider uses bundled ONNX by default and supports explicit disabling", () => {
+test("automatic ONNX selection respects physical memory and process limits", t => {
+  const threshold = 2 * 1024 ** 3;
+  const total = t.mock.method(os, "totalmem", () => threshold);
+  const limit = t.mock.method(process, "constrainedMemory", () => 0);
+  assert.equal(createEmbeddingProvider({}).name, "local-onnx");
+  total.mock.mockImplementation(() => threshold - 1);
+  assert.equal(createEmbeddingProvider({}), null);
+  total.mock.mockImplementation(() => threshold * 2);
+  limit.mock.mockImplementation(() => threshold - 1);
+  assert.equal(createEmbeddingProvider({}), null);
+  assert.equal(createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_PROVIDER: "local" }).name, "local-onnx");
+  assert.equal(createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_COMMAND: "example" }).name, "command");
+  assert.equal(createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_URL: "https://example.test" }).name, "openai-compatible");
+  limit.mock.mockImplementation(() => threshold);
   assert.equal(createEmbeddingProvider({}).name, "local-onnx");
   assert.equal(createEmbeddingProvider({ ARTIFACTY_EMBEDDINGS_PROVIDER: "disabled" }), null);
 });
